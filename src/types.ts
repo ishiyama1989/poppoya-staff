@@ -307,6 +307,7 @@ export interface CafeMenuItem {
   price: number; // 販売価格（円）
   sortOrder: number;
   category?: CafeMenuCategory;
+  chooseTemp?: boolean; // レジで会計するときに HOT / ICE を選ぶ
 }
 
 // 日報に記録する、売れた商品1行分。商品名・価格はその日の時点のものを保存する

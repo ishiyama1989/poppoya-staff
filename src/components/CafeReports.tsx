@@ -8,14 +8,11 @@ import {
   type User,
 } from "../types";
 import {
-  TEMPERATURES,
-  composeMenuName,
   groupByCategory,
   parseMenuName,
   plainName,
   showCategoryHeadings,
   tempClass,
-  type Temperature,
 } from "../lib/cafeMenu";
 import MenuName from "./MenuName";
 import {
@@ -213,7 +210,8 @@ export default function CafeReports({ me }: { me: User }) {
   const rowGroups = groupByCategory(rows, (r) => r.category);
   // レジの記録がある日は、売れた商品と売上はレジの会計から自動で入る（手入力しない）
   const registerCount = date ? activeCafeSalesOn(date).length : 0;
-  const isRegisterDay = registerCount > 0;
+  // 直近2か月より前の日は会計を読み込んでいないので、日報の印でも判定する
+  const isRegisterDay = registerCount > 0 || !!(date && cafeReportOn(date)?.fromRegister);
   const total = isRegisterDay
     ? (saved?.sales ?? 0)
     : rows.reduce((sum, r) => sum + r.price * qtyOf(r.id), 0);
@@ -263,10 +261,12 @@ export default function CafeReports({ me }: { me: User }) {
   const byItem = new Map<string, { name: string; qty: number; sales: number }>();
   for (const r of monthReports)
     for (const i of r.items) {
-      const cur = byItem.get(i.menuId) ?? { name: i.name, qty: 0, sales: 0 };
+      // 同じ商品でも HOT と ICE は別々に数える
+      const key = `${i.menuId}|${parseMenuName(i.name).temp ?? ""}`;
+      const cur = byItem.get(key) ?? { name: i.name, qty: 0, sales: 0 };
       cur.qty += i.qty;
       cur.sales += i.price * i.qty;
-      byItem.set(i.menuId, cur);
+      byItem.set(key, cur);
     }
   // 経費の内訳（項目名ごと）
   const byExpense = new Map<string, { name: string; amount: number; qty?: number; unit?: string }>();
@@ -378,7 +378,9 @@ export default function CafeReports({ me }: { me: User }) {
 
         {isRegisterDay ? (
           <>
-            <label style={{ marginTop: 6 }}>売れた商品（レジの会計{registerCount}件から自動入力）</label>
+            <label style={{ marginTop: 6 }}>
+              売れた商品（レジの会計{registerCount > 0 ? `${registerCount}件` : ""}から自動入力）
+            </label>
             <div className="manage-grid">
               {(saved?.items ?? []).map((i) => (
                 <div key={`${i.menuId}|${i.name}|${i.price}`} className="manage-tile">
@@ -578,7 +580,7 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
               {g.items.map((m) => (
                 <div key={m.id} className={`manage-tile ${tempClass(m.name)}`}>
                   <div className="manage-name">
-                    <MenuName name={m.name} />
+                    <MenuName name={m.name} choose={m.chooseTemp} />
                   </div>
                   <div className="manage-sub">{yen(m.price)}</div>
                   {/* 一覧からそのままカテゴリーを選べる */}
@@ -602,6 +604,26 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
                       </option>
                     ))}
                   </select>
+                  {/* ドリンクとセットは、一覧からそのまま切り替えられる（名前で温度が決まっている商品は除く） */}
+                  {(m.category === "drink" || m.category === "set" || m.chooseTemp) &&
+                    !parseMenuName(m.name).temp && (
+                      <label className="manage-check">
+                        <input
+                          type="checkbox"
+                          checked={!!m.chooseTemp}
+                          onChange={(e) => {
+                            updateCafeMenuItem(m.id, {
+                              name: m.name,
+                              price: m.price,
+                              category: m.category,
+                              chooseTemp: e.target.checked,
+                            });
+                            onChange();
+                          }}
+                        />
+                        レジでHOT/ICEを選ぶ
+                      </label>
+                    )}
                   <div className="manage-actions">
                     <button className="ghost mini" onClick={() => setEditing(m)}>
                       編集
@@ -659,20 +681,20 @@ function CafeMenuEditor({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const initial = parseMenuName(value?.name ?? "");
-  const [name, setName] = useState(initial.base);
-  const [temp, setTemp] = useState<Temperature | undefined>(initial.temp);
+  const [name, setName] = useState(value?.name ?? "");
+  const [chooseTemp, setChooseTemp] = useState(!!value?.chooseTemp);
   // 手入力しやすいよう文字列のまま保持し、保存時にだけ数値へ変換する
   const [price, setPrice] = useState(value ? String(value.price) : "");
   const [category, setCategory] = useState<CafeMenuCategory | undefined>(value?.category);
-  const fullName = composeMenuName(name, temp);
+  // レジで選ぶ商品は、名前の（HOT）（ICE）を外す
+  const fullName = chooseTemp ? parseMenuName(name).base : name.trim();
 
   function save() {
     if (!parseMenuName(fullName).base) return alert("商品名を入力してください");
     const p = Number(price);
     if (price.trim() === "" || !Number.isFinite(p) || p < 0)
       return alert("価格は0以上の数字で入力してください");
-    const input = { name: fullName, price: Math.round(p), category };
+    const input = { name: fullName, price: Math.round(p), category, chooseTemp };
     if (value) updateCafeMenuItem(value.id, input);
     else addCafeMenuItem(input);
     onSave();
@@ -701,33 +723,37 @@ function CafeMenuEditor({
             onClick={() => {
               const next = category === c ? undefined : c;
               setCategory(next);
-              if (next && next !== "drink") setTemp(undefined); // ドリンク以外に HOT / ICE は付けない
+              if (next === "food") setChooseTemp(false);
             }}
           >
             {CAFE_MENU_CATEGORY_LABEL[c]}
           </button>
         ))}
       </div>
-      {/* ドリンクを選ぶと出る。すでに HOT / ICE が付いている商品は、未分類でも変更できる */}
-      {(category === "drink" || temp) && (
+      {(category !== "food" || chooseTemp) && (
         <>
-          <label>HOT / ICE（もう一度押すと指定なし）</label>
+          <label>レジで HOT / ICE を選べるようにする</label>
           <div className="slot-picker" style={{ marginBottom: 10 }}>
-            {TEMPERATURES.map((t) => (
+            {[
+              { value: true, label: "選べるようにする" },
+              { value: false, label: "しない" },
+            ].map((o) => (
               <button
-                key={t}
+                key={o.label}
                 type="button"
-                className={`slot-btn temp-btn ${t.toLowerCase()} ${temp === t ? "on" : ""}`}
-                aria-pressed={temp === t}
-                onClick={() => {
-                  setName(parseMenuName(name).base); // 名前に書いた（HOT）などは選択に置き換える
-                  setTemp(temp === t ? undefined : t);
-                }}
+                className={`slot-btn ${chooseTemp === o.value ? "on" : ""}`}
+                aria-pressed={chooseTemp === o.value}
+                onClick={() => setChooseTemp(o.value)}
               >
-                {t}
+                {o.label}
               </button>
             ))}
           </div>
+          {chooseTemp && parseMenuName(name).temp && (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              レジで選ぶため、商品名の（HOT）（ICE）は外して保存します。
+            </p>
+          )}
         </>
       )}
       <label>
@@ -746,7 +772,7 @@ function CafeMenuEditor({
           <label>レジのボタンの見え方</label>
           <div className={`reg-item preview ${tempClass(fullName)}`}>
             <span className="reg-item-name">
-              <MenuName name={fullName} />
+              <MenuName name={fullName} choose={chooseTemp} />
             </span>
             <span className="reg-item-price">{yen(Number(price) || 0)}</span>
           </div>

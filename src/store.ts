@@ -1357,7 +1357,7 @@ export function saveCafeReport(input: {
   const existing = cafeReportOn(input.date);
   if (!existing && !cafeHoursOn(input.date))
     return { ok: false, error: "この日はカフェの営業登録もレジの記録もないため、日報を作成できません" };
-  const register = activeCafeSalesOn(input.date).length > 0;
+  const register = activeCafeSalesOn(input.date).length > 0 || !!existing?.fromRegister;
   const items = register ? existing!.items : input.items.filter((i) => i.qty > 0);
   // その日の営業時間・メモをカレンダーの登録から写す（登録がなければ、すでにある日報の分を残す）
   const hours = cafeHoursOn(input.date);
@@ -1439,6 +1439,7 @@ export function addCafeMenuItem(input: {
   name: string;
   price: number;
   category?: CafeMenuCategory;
+  chooseTemp?: boolean;
 }): CafeMenuItem {
   const list = getCafeMenuItems();
   const max = list.reduce((m, i) => Math.max(m, i.sortOrder), 0);
@@ -1448,6 +1449,7 @@ export function addCafeMenuItem(input: {
     price: input.price,
     sortOrder: max + 1,
     category: input.category,
+    chooseTemp: input.chooseTemp ?? false,
   };
   saveCafeMenuItems([...list, item]);
   return item;
@@ -1455,12 +1457,19 @@ export function addCafeMenuItem(input: {
 
 export function updateCafeMenuItem(
   id: string,
-  input: { name: string; price: number; category?: CafeMenuCategory } // category が undefined なら未分類
+  // category が undefined なら未分類。chooseTemp を省くと今の設定のまま
+  input: { name: string; price: number; category?: CafeMenuCategory; chooseTemp?: boolean }
 ): void {
   saveCafeMenuItems(
     getCafeMenuItems().map((i) =>
       i.id === id
-        ? { ...i, name: input.name.trim(), price: input.price, category: input.category }
+        ? {
+            ...i,
+            name: input.name.trim(),
+            price: input.price,
+            category: input.category,
+            chooseTemp: input.chooseTemp ?? i.chooseTemp,
+          }
         : i
     )
   );

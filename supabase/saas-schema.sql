@@ -350,7 +350,8 @@ create table cafe_menu_items (
   name text not null,
   price integer not null default 0, -- 販売価格（円）
   sort_order integer not null default 0,
-  category text -- 'drink'（ドリンク） | 'food'（フード） | 'set'（セットメニュー） | null（未分類）
+  category text, -- 'drink'（ドリンク） | 'food'（フード） | 'set'（セットメニュー） | null（未分類）
+  choose_temp boolean not null default false -- レジで会計するときに HOT / ICE を選ぶ
 );
 
 -- 日報の経費の項目（仕入れ・ガス代など）。日報で選ぶ候補

@@ -1984,5 +1984,16 @@ select.manage-category { width: 100%; font-size: 12px; padding: 4px 6px; margin-
 .reg-item.temp-ice.on, .sold-tile.temp-ice.on { background: #cde6ff; border-color: #1673c4; box-shadow: 0 0 0 2px #1673c4; }
 .reg-item.preview { width: 112px; margin: 6px 0 12px; cursor: default; }
 .reg-item.preview:active { transform: none; }
-.slot-btn.temp-btn.hot.on, .slot-btn.temp-btn.hot.on:hover { background: #d9481f; border-color: #d9481f; color: #fff; }
-.slot-btn.temp-btn.ice.on, .slot-btn.temp-btn.ice.on:hover { background: #1673c4; border-color: #1673c4; color: #fff; }
+
+/* ===== レジ：セットメニューの HOT / ICE 選択 ===== */
+.temp-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.temp-choice button {
+  height: 84px; font-family: inherit; font-size: 24px; font-weight: 800; letter-spacing: 0.06em;
+  color: #fff; border: none; border-radius: var(--radius-sm); cursor: pointer; touch-action: manipulation;
+}
+.temp-choice button.hot { background: #d9481f; }
+.temp-choice button.ice { background: #1673c4; }
+.temp-both { display: flex; gap: 3px; }
+.temp-both .temp-badge { padding: 3px 5px; font-size: 9px; }
+label.manage-check { display: flex; flex-direction: row; align-items: center; gap: 5px; margin: 6px 0 0; font-size: 11.5px; font-weight: 600; color: var(--text); cursor: pointer; }
+label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }

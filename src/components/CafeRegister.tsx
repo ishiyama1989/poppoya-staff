@@ -19,12 +19,17 @@ import {
   voidCafeSale,
 } from "../store";
 import {
+  TEMPERATURES,
+  composeMenuName,
   groupByCategory,
+  parseMenuName,
   plainName,
   showCategoryHeadings,
   tempClass,
   type MenuGroupKey,
+  type Temperature,
 } from "../lib/cafeMenu";
+import EditModal from "./EditModal";
 import MenuName from "./MenuName";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
@@ -38,6 +43,13 @@ function readCart(): Record<string, number> {
     return {};
   }
 }
+
+// 注文のキー。会計で選んだ HOT / ICE は「商品ID#HOT」として別々に数える
+const cartKey = (id: string, temp?: Temperature) => (temp ? `${id}#${temp}` : id);
+const variantKeys = (id: string) => [cartKey(id), ...TEMPERATURES.map((t) => cartKey(id, t))];
+
+// 「レジで HOT / ICE を選ぶ」にした商品は、押したときに選ぶ（商品名で決まっている場合は聞かない）
+const asksTemperature = (m: CafeMenuItem) => !!m.chooseTemp && !parseMenuName(m.name).temp;
 
 const dateLabel = (date: string) =>
   `${date.slice(5).replace("-", "/")}（${WEEKDAYS[new Date(`${date}T00:00:00`).getDay()]}）`;
@@ -76,6 +88,7 @@ export default function CafeRegister({
   const [done, setDone] = useState<CafeSale | null>(null); // 直前の会計（お釣りを見せる）
   const [sending, setSending] = useState(false);
   const lock = useRef(false); // 連打で二重に会計しないように
+  const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // HOT / ICE を選んでいる商品
 
   const today = todayStr();
   const [viewDate, setViewDate] = useState(today);
@@ -96,9 +109,22 @@ export default function CafeRegister({
   }
 
   // 削除された商品は注文から外して数える
-  const lines = menu
-    .filter((m) => (cart[m.id] ?? 0) > 0)
-    .map((m) => ({ menuId: m.id, name: plainName(m.name), price: m.price, qty: cart[m.id] }));
+  const lines = menu.flatMap((m) =>
+    variantKeys(m.id)
+      .filter((key) => (cart[key] ?? 0) > 0)
+      .map((key) => {
+        const temp = key.split("#")[1] as Temperature | undefined;
+        const name = plainName(m.name);
+        return {
+          key,
+          menuId: m.id,
+          name: temp ? composeMenuName(name, temp) : name,
+          price: m.price,
+          qty: cart[key],
+        };
+      })
+  );
+  const qtyInCart = (id: string) => variantKeys(id).reduce((s, key) => s + (cart[key] ?? 0), 0);
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const receivedNum = Number(received) || 0;
   const changeAmount = receivedNum - total;
@@ -131,7 +157,7 @@ export default function CafeRegister({
     const sale = addCafeSale({
       userId: me.id,
       date,
-      items: lines,
+      items: lines.map(({ menuId, name, price, qty }) => ({ menuId, name, price, qty })),
       payment,
       received: payment === "cash" ? receivedNum : undefined,
     });
@@ -148,14 +174,14 @@ export default function CafeRegister({
     <button
       key={m.id}
       type="button"
-      className={`reg-item ${tempClass(m.name)} ${cart[m.id] ? "on" : ""}`}
-      onClick={() => change(m.id, 1)}
+      className={`reg-item ${tempClass(m.name)} ${qtyInCart(m.id) ? "on" : ""}`}
+      onClick={() => (asksTemperature(m) ? setChoosing(m) : change(m.id, 1))}
     >
       <span className="reg-item-name">
-        <MenuName name={m.name} />
+        <MenuName name={m.name} choose={m.chooseTemp} />
       </span>
       <span className="reg-item-price">{yen(m.price)}</span>
-      {cart[m.id] ? <span className="reg-item-qty">{cart[m.id]}</span> : null}
+      {qtyInCart(m.id) ? <span className="reg-item-qty">{qtyInCart(m.id)}</span> : null}
     </button>
   );
 
@@ -196,6 +222,29 @@ export default function CafeRegister({
           未送信の会計はこの端末に残っています。通信できるようになると自動で送ります。送信が終わるまで、
           ブラウザのデータは消さないでください。
         </p>
+      )}
+
+      {choosing && (
+        <EditModal title={plainName(choosing.name)} onClose={() => setChoosing(null)}>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            HOT か ICE を選んでください。
+          </p>
+          <div className="temp-choice">
+            {TEMPERATURES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={t.toLowerCase()}
+                onClick={() => {
+                  change(cartKey(choosing.id, t), 1);
+                  setChoosing(null);
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </EditModal>
       )}
 
       <div className="reg-layout">
@@ -248,13 +297,13 @@ export default function CafeRegister({
             <p className="muted small">商品を押すと注文に追加されます。</p>
           ) : (
             lines.map((l) => (
-              <div key={l.menuId} className="reg-line">
+              <div key={l.key} className="reg-line">
                 <span className="reg-line-name">{l.name}</span>
-                <button type="button" onClick={() => change(l.menuId, -1)} aria-label={`${l.name}を減らす`}>
+                <button type="button" onClick={() => change(l.key, -1)} aria-label={`${l.name}を減らす`}>
                   −
                 </button>
                 <span className="reg-line-qty">{l.qty}</span>
-                <button type="button" onClick={() => change(l.menuId, 1)} aria-label={`${l.name}を増やす`}>
+                <button type="button" onClick={() => change(l.key, 1)} aria-label={`${l.name}を増やす`}>
                   ＋
                 </button>
                 <span className="reg-line-amount">{yen(l.price * l.qty)}</span>
