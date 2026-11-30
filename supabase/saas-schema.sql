@@ -349,7 +349,8 @@ create table cafe_menu_items (
   org_id uuid not null references organizations(id) on delete cascade,
   name text not null,
   price integer not null default 0, -- 販売価格（円）
-  sort_order integer not null default 0
+  sort_order integer not null default 0,
+  category text -- 'drink'（ドリンク） | 'food'（フード） | 'set'（セットメニュー） | null（未分類）
 );
 
 -- 日報の経費の項目（仕入れ・ガス代など）。日報で選ぶ候補

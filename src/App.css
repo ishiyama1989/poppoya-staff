@@ -1956,3 +1956,14 @@ label input, label select, label textarea { margin-top: 6px; font-weight: 400; }
 .reg-history-items { flex: 1; min-width: 140px; word-break: break-all; }
 .reg-history-total { font-weight: 700; }
 .reg-history.voided .reg-history-items, .reg-history.voided .reg-history-total { text-decoration: line-through; color: var(--muted); }
+
+/* ===== 販売商品のカテゴリー ===== */
+.menu-heading { font-size: 13px; font-weight: 700; color: var(--text); margin: 12px 0 6px; border-left: 4px solid var(--primary); padding-left: 8px; }
+.reg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.reg-tabs button {
+  font-family: inherit; font-size: 13px; font-weight: 600; padding: 7px 11px;
+  background: #fff; color: var(--text); border: 1.5px solid var(--line); border-radius: 999px;
+  cursor: pointer; touch-action: manipulation;
+}
+.reg-tabs button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+select.manage-category { width: 100%; font-size: 12px; padding: 4px 6px; margin-top: 4px; }

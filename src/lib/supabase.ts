@@ -423,6 +423,7 @@ const toDbCafeMenuItem = (m: CafeMenuItem) => ({
   name: m.name,
   price: m.price,
   sort_order: m.sortOrder,
+  category: m.category ?? null,
 })
 
 const fromDbCafeMenuItem = (m: any): CafeMenuItem => ({
@@ -430,6 +431,7 @@ const fromDbCafeMenuItem = (m: any): CafeMenuItem => ({
   name: m.name ?? '',
   price: Number(m.price ?? 0),
   sortOrder: m.sort_order ?? 0,
+  category: ['drink', 'food', 'set'].includes(m.category) ? m.category : undefined,
 })
 
 const toDbCafeExpenseItem = (e: CafeExpenseItem) => ({

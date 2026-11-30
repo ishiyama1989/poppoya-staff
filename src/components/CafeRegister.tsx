@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   CAFE_PAYMENTS,
   CAFE_PAYMENT_LABEL,
+  type CafeMenuItem,
   type CafePayment,
   type CafeSale,
   type User,
@@ -17,6 +18,7 @@ import {
   unsentCafeSalesCount,
   voidCafeSale,
 } from "../store";
+import { groupByCategory, showCategoryHeadings, type MenuGroupKey } from "../lib/cafeMenu";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
 
@@ -53,6 +55,13 @@ export default function CafeRegister({
   };
 
   const menu = getCafeMenuItems();
+  const groups = groupByCategory(menu, (m) => m.category);
+  const headings = showCategoryHeadings(groups);
+  const [filter, setFilter] = useState<MenuGroupKey | "all">("all");
+  // 選んでいたカテゴリーの商品がなくなったら「すべて」を表示する
+  const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
+  const visibleGroups = shown.length > 0 ? shown : groups;
+  const activeFilter = shown.length > 0 ? filter : "all";
   const [cart, setCartState] = useState<Record<string, number>>(readCart);
   const [payment, setPayment] = useState<CafePayment>("cash");
   const [received, setReceived] = useState("");
@@ -128,6 +137,19 @@ export default function CafeRegister({
     send();
   }
 
+  const menuButton = (m: CafeMenuItem) => (
+    <button
+      key={m.id}
+      type="button"
+      className={`reg-item ${cart[m.id] ? "on" : ""}`}
+      onClick={() => change(m.id, 1)}
+    >
+      <span className="reg-item-name">{m.name}</span>
+      <span className="reg-item-price">{yen(m.price)}</span>
+      {cart[m.id] ? <span className="reg-item-qty">{cart[m.id]}</span> : null}
+    </button>
+  );
+
   const allSales = getCafeSales();
   const dates = [...new Set([today, ...allSales.map((s) => s.date)])].sort().reverse();
   const todaySales = activeCafeSalesOn(today);
@@ -174,20 +196,29 @@ export default function CafeRegister({
               販売商品がまだありません。「カフェ日報」の一番下の「販売商品の登録」で追加してください。
             </p>
           ) : (
-            <div className="reg-menu">
-              {menu.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`reg-item ${cart[m.id] ? "on" : ""}`}
-                  onClick={() => change(m.id, 1)}
-                >
-                  <span className="reg-item-name">{m.name}</span>
-                  <span className="reg-item-price">{yen(m.price)}</span>
-                  {cart[m.id] ? <span className="reg-item-qty">{cart[m.id]}</span> : null}
-                </button>
+            <>
+              {headings && (
+                <div className="reg-tabs" role="group" aria-label="カテゴリー">
+                  {[{ key: "all" as const, label: "すべて" }, ...groups].map((g) => (
+                    <button
+                      key={g.key}
+                      type="button"
+                      className={activeFilter === g.key ? "on" : ""}
+                      aria-pressed={activeFilter === g.key}
+                      onClick={() => setFilter(g.key)}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {visibleGroups.map((g) => (
+                <div key={g.key}>
+                  {headings && activeFilter === "all" && <div className="menu-heading">{g.label}</div>}
+                  <div className="reg-menu">{g.items.map(menuButton)}</div>
+                </div>
               ))}
-            </div>
+            </>
           )}
         </div>
 

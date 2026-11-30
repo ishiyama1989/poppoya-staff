@@ -290,6 +290,15 @@ export interface CafeProduct {
   priceQty?: number; // 単価の基準数量。例: 100g 800円 なら 100（未設定=1）
 }
 
+// 販売商品のカテゴリー（未設定の商品は「未分類」として表示する）
+export type CafeMenuCategory = "drink" | "food" | "set";
+export const CAFE_MENU_CATEGORIES: CafeMenuCategory[] = ["drink", "food", "set"];
+export const CAFE_MENU_CATEGORY_LABEL: Record<CafeMenuCategory, string> = {
+  drink: "ドリンク",
+  food: "フード",
+  set: "セットメニュー",
+};
+
 // LOCOMO CAFEで販売している商品（メニュー）。日報で「売れた商品」を入力するときの選択肢になる。
 // 仕入れ用の CafeProduct（発注商品）とは別のもの。
 export interface CafeMenuItem {
@@ -297,6 +306,7 @@ export interface CafeMenuItem {
   name: string; // 商品名（例: カフェラテ）
   price: number; // 販売価格（円）
   sortOrder: number;
+  category?: CafeMenuCategory;
 }
 
 // 日報に記録する、売れた商品1行分。商品名・価格はその日の時点のものを保存する

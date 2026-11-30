@@ -1,5 +1,13 @@
 import { useState } from "react";
-import type { CafeMenuItem, CafeReport, User } from "../types";
+import {
+  CAFE_MENU_CATEGORIES,
+  CAFE_MENU_CATEGORY_LABEL,
+  type CafeMenuCategory,
+  type CafeMenuItem,
+  type CafeReport,
+  type User,
+} from "../types";
+import { groupByCategory, showCategoryHeadings } from "../lib/cafeMenu";
 import {
   activeCafeSalesOn,
   addCafeMenuItem,
@@ -178,11 +186,19 @@ export default function CafeReports({ me }: { me: User }) {
       name: m.name,
       price: savedById.get(m.id)?.price ?? m.price,
       removed: false,
+      category: m.category,
     })),
     ...(saved?.items ?? [])
       .filter((i) => !menu.some((m) => m.id === i.menuId))
-      .map((i) => ({ id: i.menuId, name: i.name, price: i.price, removed: true })),
+      .map((i) => ({
+        id: i.menuId,
+        name: i.name,
+        price: i.price,
+        removed: true,
+        category: undefined,
+      })),
   ];
+  const rowGroups = groupByCategory(rows, (r) => r.category);
   // レジの記録がある日は、売れた商品と売上はレジの会計から自動で入る（手入力しない）
   const registerCount = date ? activeCafeSalesOn(date).length : 0;
   const isRegisterDay = registerCount > 0;
@@ -370,23 +386,28 @@ export default function CafeReports({ me }: { me: User }) {
               まだ販売商品が登録されていません。下の「販売商品の登録」から追加してください。
             </p>
           ) : (
-            <div className="sold-grid">
-              {rows.map((r) => (
-                <QtyTile
-                  key={r.id}
-                  name={
-                    <>
-                      {r.name}
-                      {r.removed && <span className="tag muted"> 登録解除済み</span>}
-                    </>
-                  }
-                  lines={[yen(r.price)]}
-                  value={qtys[r.id] ?? ""}
-                  unit="個"
-                  onChange={(next) => setQty(r.id, next)}
-                />
-              ))}
-            </div>
+            rowGroups.map((g) => (
+              <div key={g.key}>
+                {showCategoryHeadings(rowGroups) && <div className="menu-heading">{g.label}</div>}
+                <div className="sold-grid">
+                  {g.items.map((r) => (
+                    <QtyTile
+                      key={r.id}
+                      name={
+                        <>
+                          {r.name}
+                          {r.removed && <span className="tag muted"> 登録解除済み</span>}
+                        </>
+                      }
+                      lines={[yen(r.price)]}
+                      value={qtys[r.id] ?? ""}
+                      unit="個"
+                      onChange={(next) => setQty(r.id, next)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))
           )}
           </>
         )}
@@ -531,35 +552,62 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
       <p className="muted small" style={{ marginTop: 0 }}>
         カフェで売っている商品を登録しておくと、日報で売れた数を入力できます。
         商品を削除したり価格を変えても、保存済みの日報の売上は変わりません。
+        カテゴリーを選ぶと、レジと日報で分けて表示されます。
       </p>
 
       {menu.length === 0 ? (
         <p className="muted small">まだ商品が登録されていません。</p>
       ) : (
-        <div className="manage-grid">
-          {menu.map((m) => (
-            <div key={m.id} className="manage-tile">
-              <div className="manage-name">{m.name}</div>
-              <div className="manage-sub">{yen(m.price)}</div>
-              <div className="manage-actions">
-                <button className="ghost mini" onClick={() => setEditing(m)}>
-                  編集
-                </button>
-                <button
-                  className="ghost danger mini"
-                  onClick={() => {
-                    if (confirm(`販売商品「${m.name}」を削除しますか？`)) {
-                      deleteCafeMenuItem(m.id);
+        groupByCategory(menu, (m) => m.category).map((g) => (
+          <div key={g.key}>
+            <div className="menu-heading">{g.label}</div>
+            <div className="manage-grid">
+              {g.items.map((m) => (
+                <div key={m.id} className="manage-tile">
+                  <div className="manage-name">{m.name}</div>
+                  <div className="manage-sub">{yen(m.price)}</div>
+                  {/* 一覧からそのままカテゴリーを選べる */}
+                  <select
+                    className="manage-category"
+                    value={m.category ?? ""}
+                    aria-label={`${m.name}のカテゴリー`}
+                    onChange={(e) => {
+                      updateCafeMenuItem(m.id, {
+                        name: m.name,
+                        price: m.price,
+                        category: (e.target.value || undefined) as CafeMenuCategory | undefined,
+                      });
                       onChange();
-                    }
-                  }}
-                >
-                  削除
-                </button>
-              </div>
+                    }}
+                  >
+                    <option value="">未分類</option>
+                    {CAFE_MENU_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {CAFE_MENU_CATEGORY_LABEL[c]}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="manage-actions">
+                    <button className="ghost mini" onClick={() => setEditing(m)}>
+                      編集
+                    </button>
+                    <button
+                      className="ghost danger mini"
+                      onClick={() => {
+                        if (confirm(`販売商品「${m.name}」を削除しますか？`)) {
+                          deleteCafeMenuItem(m.id);
+                          onChange();
+                        }
+                      }}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          </div>
+        ))
       )}
 
       {!editing && (
@@ -599,13 +647,14 @@ function CafeMenuEditor({
   const [name, setName] = useState(value?.name ?? "");
   // 手入力しやすいよう文字列のまま保持し、保存時にだけ数値へ変換する
   const [price, setPrice] = useState(value ? String(value.price) : "");
+  const [category, setCategory] = useState<CafeMenuCategory | undefined>(value?.category);
 
   function save() {
     if (!name.trim()) return alert("商品名を入力してください");
     const p = Number(price);
     if (price.trim() === "" || !Number.isFinite(p) || p < 0)
       return alert("価格は0以上の数字で入力してください");
-    const input = { name, price: Math.round(p) };
+    const input = { name, price: Math.round(p), category };
     if (value) updateCafeMenuItem(value.id, input);
     else addCafeMenuItem(input);
     onSave();
@@ -633,6 +682,20 @@ function CafeMenuEditor({
           placeholder="例: 550"
         />
       </label>
+      <label>カテゴリー（もう一度押すと未分類）</label>
+      <div className="slot-picker" style={{ marginBottom: 10 }}>
+        {CAFE_MENU_CATEGORIES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={`slot-btn ${category === c ? "on" : ""}`}
+            aria-pressed={category === c}
+            onClick={() => setCategory(category === c ? undefined : c)}
+          >
+            {CAFE_MENU_CATEGORY_LABEL[c]}
+          </button>
+        ))}
+      </div>
       <div className="form-actions">
         <button className="ghost" onClick={onCancel}>
           キャンセル

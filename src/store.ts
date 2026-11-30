@@ -3,6 +3,7 @@ import type {
   AttendanceAlert,
   Availability,
   CafeExpenseItem,
+  CafeMenuCategory,
   CafeHours,
   CafeMenuItem,
   CafeOrder,
@@ -1434,7 +1435,11 @@ function saveCafeMenuItems(list: CafeMenuItem[]): void {
   syncCafeMenuItems(list);
 }
 
-export function addCafeMenuItem(input: { name: string; price: number }): CafeMenuItem {
+export function addCafeMenuItem(input: {
+  name: string;
+  price: number;
+  category?: CafeMenuCategory;
+}): CafeMenuItem {
   const list = getCafeMenuItems();
   const max = list.reduce((m, i) => Math.max(m, i.sortOrder), 0);
   const item: CafeMenuItem = {
@@ -1442,15 +1447,21 @@ export function addCafeMenuItem(input: { name: string; price: number }): CafeMen
     name: input.name.trim(),
     price: input.price,
     sortOrder: max + 1,
+    category: input.category,
   };
   saveCafeMenuItems([...list, item]);
   return item;
 }
 
-export function updateCafeMenuItem(id: string, input: { name: string; price: number }): void {
+export function updateCafeMenuItem(
+  id: string,
+  input: { name: string; price: number; category?: CafeMenuCategory } // category が undefined なら未分類
+): void {
   saveCafeMenuItems(
     getCafeMenuItems().map((i) =>
-      i.id === id ? { ...i, name: input.name.trim(), price: input.price } : i
+      i.id === id
+        ? { ...i, name: input.name.trim(), price: input.price, category: input.category }
+        : i
     )
   );
 }
