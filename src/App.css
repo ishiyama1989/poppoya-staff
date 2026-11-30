@@ -1959,9 +1959,10 @@ label input, label select, label textarea { margin-top: 6px; font-weight: 400; }
 
 /* ===== 販売商品のカテゴリー ===== */
 .menu-heading { font-size: 13px; font-weight: 700; color: var(--text); margin: 12px 0 6px; border-left: 4px solid var(--primary); padding-left: 8px; }
-.reg-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.reg-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .reg-tabs button {
-  font-family: inherit; font-size: 13px; font-weight: 600; padding: 7px 11px;
+  /* スマホでも1行に収まるよう、画面の幅に合わせて少し小さくする */
+  font-family: inherit; font-size: clamp(11px, 3.1vw, 13px); font-weight: 600; padding: 7px clamp(6px, 1.8vw, 11px); white-space: nowrap;
   background: #fff; color: var(--text); border: 1.5px solid var(--line); border-radius: 999px;
   cursor: pointer; touch-action: manipulation;
 }

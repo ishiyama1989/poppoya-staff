@@ -64,8 +64,8 @@ export default function CafeRegister({
   const menu = getCafeMenuItems();
   const groups = groupByCategory(menu, (m) => m.category);
   const headings = showCategoryHeadings(groups);
-  const [filter, setFilter] = useState<MenuGroupKey | "all">("all");
-  // 選んでいたカテゴリーの商品がなくなったら「すべて」を表示する
+  const [filter, setFilter] = useState<MenuGroupKey | "all">("drink"); // 最初はドリンクを表示
+  // 選んでいるカテゴリーに商品がないときは「すべて」を表示する
   const shown = filter === "all" ? groups : groups.filter((g) => g.key === filter);
   const visibleGroups = shown.length > 0 ? shown : groups;
   const activeFilter = shown.length > 0 ? filter : "all";
@@ -208,7 +208,7 @@ export default function CafeRegister({
             <>
               {headings && (
                 <div className="reg-tabs" role="group" aria-label="カテゴリー">
-                  {[{ key: "all" as const, label: "すべて" }, ...groups].map((g) => (
+                  {[...groups, { key: "all" as const, label: "すべて" }].map((g) => (
                     <button
                       key={g.key}
                       type="button"
