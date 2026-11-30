@@ -19,6 +19,7 @@ export default function QtyTile({
   value,
   unit,
   step = 1,
+  className = "",
   onChange,
 }: {
   name: ReactNode;
@@ -26,6 +27,7 @@ export default function QtyTile({
   value: string;
   unit?: string; // 数字の右に出す単位（g・個など）
   step?: number; // ＋／−で増減する量
+  className?: string; // 色分けなど
   onChange: (next: QtyUpdate) => void;
 }) {
   const bump = (delta: number) =>
@@ -33,7 +35,7 @@ export default function QtyTile({
   const on = (Number(value) || 0) > 0;
 
   return (
-    <div className={`sold-tile ${on ? "on" : ""}`}>
+    <div className={`sold-tile ${on ? "on" : ""} ${className}`}>
       <div className="sold-name">{name}</div>
       {lines.map((l, i) => (
         <div key={i} className="sold-price">

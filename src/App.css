@@ -1906,8 +1906,8 @@ label input, label select, label textarea { margin-top: 6px; font-weight: 400; }
   justify-content: space-between;
   align-items: flex-start;
   gap: 4px;
-  min-height: 72px;
-  padding: 8px 10px;
+  min-height: 76px;
+  padding: 8px 7px;
   text-align: left;
   font-family: inherit;
   background: #fff;
@@ -1919,10 +1919,10 @@ label input, label select, label textarea { margin-top: 6px; font-weight: 400; }
 }
 .reg-item:active { transform: scale(0.97); }
 .reg-item.on { border-color: var(--primary); background: var(--primary-light); }
-.reg-item-name { font-size: 13px; font-weight: 700; line-height: 1.35; word-break: break-all; padding-right: 14px; }
+.reg-item-name { display: block; max-width: 100%; font-size: 13px; font-weight: 700; line-height: 1.35; }
 .reg-item-price { font-size: 12px; color: var(--muted); }
 .reg-item-qty {
-  position: absolute; top: -6px; right: -6px;
+  position: absolute; bottom: 6px; right: 6px;
   min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
   display: grid; place-items: center;
   background: var(--primary); color: #fff; font-size: 12px; font-weight: 700;
@@ -1967,3 +1967,21 @@ label input, label select, label textarea { margin-top: 6px; font-weight: 400; }
 }
 .reg-tabs button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
 select.manage-category { width: 100%; font-size: 12px; padding: 4px 6px; margin-top: 4px; }
+
+/* ===== 商品名の折り返しと HOT / ICE の色分け ===== */
+.menu-name-text { display: block; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; line-break: strict; }
+.menu-name-text.long { font-size: 11.5px; }
+.temp-badge {
+  display: inline-block; margin-bottom: 3px; padding: 3px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: 0.04em; color: #fff;
+}
+.temp-badge.hot { background: #d9481f; }
+.temp-badge.ice { background: #1673c4; }
+.reg-item.temp-hot, .sold-tile.temp-hot, .manage-tile.temp-hot { background: #ffede6; border-color: #f2ab93; }
+.reg-item.temp-ice, .sold-tile.temp-ice, .manage-tile.temp-ice { background: #e5f2ff; border-color: #93c4ee; }
+.reg-item.temp-hot.on, .sold-tile.temp-hot.on { background: #ffddd0; border-color: #d9481f; box-shadow: 0 0 0 2px #d9481f; }
+.reg-item.temp-ice.on, .sold-tile.temp-ice.on { background: #cde6ff; border-color: #1673c4; box-shadow: 0 0 0 2px #1673c4; }
+.reg-item.preview { width: 112px; margin: 6px 0 12px; cursor: default; }
+.reg-item.preview:active { transform: none; }
+.slot-btn.temp-btn.hot.on, .slot-btn.temp-btn.hot.on:hover { background: #d9481f; border-color: #d9481f; color: #fff; }
+.slot-btn.temp-btn.ice.on, .slot-btn.temp-btn.ice.on:hover { background: #1673c4; border-color: #1673c4; color: #fff; }

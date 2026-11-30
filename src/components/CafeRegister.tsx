@@ -18,7 +18,14 @@ import {
   unsentCafeSalesCount,
   voidCafeSale,
 } from "../store";
-import { groupByCategory, showCategoryHeadings, type MenuGroupKey } from "../lib/cafeMenu";
+import {
+  groupByCategory,
+  plainName,
+  showCategoryHeadings,
+  tempClass,
+  type MenuGroupKey,
+} from "../lib/cafeMenu";
+import MenuName from "./MenuName";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
 
@@ -91,7 +98,7 @@ export default function CafeRegister({
   // 削除された商品は注文から外して数える
   const lines = menu
     .filter((m) => (cart[m.id] ?? 0) > 0)
-    .map((m) => ({ menuId: m.id, name: m.name, price: m.price, qty: cart[m.id] }));
+    .map((m) => ({ menuId: m.id, name: plainName(m.name), price: m.price, qty: cart[m.id] }));
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const receivedNum = Number(received) || 0;
   const changeAmount = receivedNum - total;
@@ -141,10 +148,12 @@ export default function CafeRegister({
     <button
       key={m.id}
       type="button"
-      className={`reg-item ${cart[m.id] ? "on" : ""}`}
+      className={`reg-item ${tempClass(m.name)} ${cart[m.id] ? "on" : ""}`}
       onClick={() => change(m.id, 1)}
     >
-      <span className="reg-item-name">{m.name}</span>
+      <span className="reg-item-name">
+        <MenuName name={m.name} />
+      </span>
       <span className="reg-item-price">{yen(m.price)}</span>
       {cart[m.id] ? <span className="reg-item-qty">{cart[m.id]}</span> : null}
     </button>

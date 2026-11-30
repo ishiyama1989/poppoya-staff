@@ -27,3 +27,33 @@ export function groupByCategory<T>(
 // どの商品にもカテゴリーが付いていないうちは、見出しを出さない（今までどおりの表示）
 export const showCategoryHeadings = <T,>(groups: MenuGroup<T>[]): boolean =>
   groups.some((g) => g.key !== "none");
+
+// ---- 商品名の表示（HOT / ICE と改行） ----
+// 温度は商品名の末尾の「（HOT）」「（ICE）」で表す（日報や会計の履歴にも名前のまま残る）。
+// 商品名の改行は、レジや日報のボタンで折り返す位置。会計や日報に記録する名前には含めない。
+export type Temperature = "HOT" | "ICE";
+export const TEMPERATURES: Temperature[] = ["HOT", "ICE"];
+
+const TEMP_SUFFIX = /\s*[（(]\s*(hot|ice|ホット|アイス)\s*[）)]\s*$/i;
+
+export function parseMenuName(name: string): { base: string; temp?: Temperature } {
+  const m = name.match(TEMP_SUFFIX);
+  if (!m) return { base: name.trim() };
+  const word = m[1].toLowerCase();
+  return {
+    base: name.slice(0, m.index).trim(),
+    temp: word === "hot" || word === "ホット" ? "HOT" : "ICE",
+  };
+}
+
+export const composeMenuName = (name: string, temp?: Temperature): string =>
+  temp ? `${parseMenuName(name).base}（${temp}）` : name.trim();
+
+// 1行の名前（記録・一覧の文章用）
+export const plainName = (name: string): string => name.replace(/\s*\n\s*/g, "");
+
+// 温度ごとの色分け用のクラス名
+export function tempClass(name: string): string {
+  const { temp } = parseMenuName(name);
+  return temp ? `temp-${temp.toLowerCase()}` : "";
+}

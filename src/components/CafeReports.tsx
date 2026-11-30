@@ -7,7 +7,17 @@ import {
   type CafeReport,
   type User,
 } from "../types";
-import { groupByCategory, showCategoryHeadings } from "../lib/cafeMenu";
+import {
+  TEMPERATURES,
+  composeMenuName,
+  groupByCategory,
+  parseMenuName,
+  plainName,
+  showCategoryHeadings,
+  tempClass,
+  type Temperature,
+} from "../lib/cafeMenu";
+import MenuName from "./MenuName";
 import {
   activeCafeSalesOn,
   addCafeMenuItem,
@@ -183,7 +193,8 @@ export default function CafeReports({ me }: { me: User }) {
   const rows = [
     ...menu.map((m) => ({
       id: m.id,
-      name: m.name,
+      name: plainName(m.name),
+      label: m.name, // ボタンに出す名前（改行つき）
       price: savedById.get(m.id)?.price ?? m.price,
       removed: false,
       category: m.category,
@@ -193,6 +204,7 @@ export default function CafeReports({ me }: { me: User }) {
       .map((i) => ({
         id: i.menuId,
         name: i.name,
+        label: i.name,
         price: i.price,
         removed: true,
         category: undefined,
@@ -393,9 +405,10 @@ export default function CafeReports({ me }: { me: User }) {
                   {g.items.map((r) => (
                     <QtyTile
                       key={r.id}
+                      className={tempClass(r.label)}
                       name={
                         <>
-                          {r.name}
+                          <MenuName name={r.label} />
                           {r.removed && <span className="tag muted"> 登録解除済み</span>}
                         </>
                       }
@@ -563,14 +576,16 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
             <div className="menu-heading">{g.label}</div>
             <div className="manage-grid">
               {g.items.map((m) => (
-                <div key={m.id} className="manage-tile">
-                  <div className="manage-name">{m.name}</div>
+                <div key={m.id} className={`manage-tile ${tempClass(m.name)}`}>
+                  <div className="manage-name">
+                    <MenuName name={m.name} />
+                  </div>
                   <div className="manage-sub">{yen(m.price)}</div>
                   {/* 一覧からそのままカテゴリーを選べる */}
                   <select
                     className="manage-category"
                     value={m.category ?? ""}
-                    aria-label={`${m.name}のカテゴリー`}
+                    aria-label={`${plainName(m.name)}のカテゴリー`}
                     onChange={(e) => {
                       updateCafeMenuItem(m.id, {
                         name: m.name,
@@ -594,7 +609,7 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
                     <button
                       className="ghost danger mini"
                       onClick={() => {
-                        if (confirm(`販売商品「${m.name}」を削除しますか？`)) {
+                        if (confirm(`販売商品「${plainName(m.name)}」を削除しますか？`)) {
                           deleteCafeMenuItem(m.id);
                           onChange();
                         }
@@ -644,17 +659,20 @@ function CafeMenuEditor({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const [name, setName] = useState(value?.name ?? "");
+  const initial = parseMenuName(value?.name ?? "");
+  const [name, setName] = useState(initial.base);
+  const [temp, setTemp] = useState<Temperature | undefined>(initial.temp);
   // 手入力しやすいよう文字列のまま保持し、保存時にだけ数値へ変換する
   const [price, setPrice] = useState(value ? String(value.price) : "");
   const [category, setCategory] = useState<CafeMenuCategory | undefined>(value?.category);
+  const fullName = composeMenuName(name, temp);
 
   function save() {
-    if (!name.trim()) return alert("商品名を入力してください");
+    if (!parseMenuName(fullName).base) return alert("商品名を入力してください");
     const p = Number(price);
     if (price.trim() === "" || !Number.isFinite(p) || p < 0)
       return alert("価格は0以上の数字で入力してください");
-    const input = { name, price: Math.round(p), category };
+    const input = { name: fullName, price: Math.round(p), category };
     if (value) updateCafeMenuItem(value.id, input);
     else addCafeMenuItem(input);
     onSave();
@@ -663,14 +681,55 @@ function CafeMenuEditor({
   return (
     <div className="event-form">
       <label>
-        商品名
-        <input
+        商品名（改行するとボタンでその位置で折り返します）
+        <textarea
+          rows={2}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="例: カフェラテ"
+          placeholder={"例: 石炭\nシュークリーム"}
           autoFocus
         />
       </label>
+      <label>カテゴリー（もう一度押すと未分類）</label>
+      <div className="slot-picker" style={{ marginBottom: 10 }}>
+        {CAFE_MENU_CATEGORIES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={`slot-btn ${category === c ? "on" : ""}`}
+            aria-pressed={category === c}
+            onClick={() => {
+              const next = category === c ? undefined : c;
+              setCategory(next);
+              if (next && next !== "drink") setTemp(undefined); // ドリンク以外に HOT / ICE は付けない
+            }}
+          >
+            {CAFE_MENU_CATEGORY_LABEL[c]}
+          </button>
+        ))}
+      </div>
+      {/* ドリンクを選ぶと出る。すでに HOT / ICE が付いている商品は、未分類でも変更できる */}
+      {(category === "drink" || temp) && (
+        <>
+          <label>HOT / ICE（もう一度押すと指定なし）</label>
+          <div className="slot-picker" style={{ marginBottom: 10 }}>
+            {TEMPERATURES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`slot-btn temp-btn ${t.toLowerCase()} ${temp === t ? "on" : ""}`}
+                aria-pressed={temp === t}
+                onClick={() => {
+                  setName(parseMenuName(name).base); // 名前に書いた（HOT）などは選択に置き換える
+                  setTemp(temp === t ? undefined : t);
+                }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <label>
         販売価格（円）
         <input
@@ -682,20 +741,17 @@ function CafeMenuEditor({
           placeholder="例: 550"
         />
       </label>
-      <label>カテゴリー（もう一度押すと未分類）</label>
-      <div className="slot-picker" style={{ marginBottom: 10 }}>
-        {CAFE_MENU_CATEGORIES.map((c) => (
-          <button
-            key={c}
-            type="button"
-            className={`slot-btn ${category === c ? "on" : ""}`}
-            aria-pressed={category === c}
-            onClick={() => setCategory(category === c ? undefined : c)}
-          >
-            {CAFE_MENU_CATEGORY_LABEL[c]}
-          </button>
-        ))}
-      </div>
+      {parseMenuName(fullName).base && (
+        <>
+          <label>レジのボタンの見え方</label>
+          <div className={`reg-item preview ${tempClass(fullName)}`}>
+            <span className="reg-item-name">
+              <MenuName name={fullName} />
+            </span>
+            <span className="reg-item-price">{yen(Number(price) || 0)}</span>
+          </div>
+        </>
+      )}
       <div className="form-actions">
         <button className="ghost" onClick={onCancel}>
           キャンセル
