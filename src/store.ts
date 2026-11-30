@@ -10,6 +10,8 @@ import type {
   CafeReport,
   CafeReportExpense,
   CafeReportItem,
+  CafePayment,
+  CafeSale,
   ChecklistItem,
   CommentTemplate,
   HandoverNote,
@@ -58,6 +60,8 @@ import {
   syncCafeExpenseItems,
   syncCafeMenuItems,
   syncCafeReports,
+  upsertCafeSale,
+  getOrgId,
   syncShiftTemplates,
   syncNotificationSchedules,
   deleteRemote,
@@ -81,6 +85,8 @@ const KEYS = {
   cafeReports: "sns_cafe_reports",
   cafeMenuItems: "sns_cafe_menu_items",
   cafeExpenseItems: "sns_cafe_expense_items",
+  cafeSales: "sns_cafe_sales", // サーバーから読み込んだレジの会計
+  cafeSalesUnsent: "sns_cafe_sales_unsent", // まだ送れていない会計（読み込みで上書きしない）
   shiftTemplates: "sns_shift_templates",
   timeClocks: "sns_time_clocks",
   checklistItems: "sns_checklist_items",
@@ -1187,10 +1193,147 @@ export function deleteCafeProduct(id: string): void {
 }
 
 // ---- LOCOMO CAFEの日報（1日1件） ----
+// ---- レジの会計。通信に失敗しても消えないよう、まず端末の「未送信」に置いてから送る ----
+function readUnsentSales(): CafeSale[] {
+  return read<CafeSale[]>(KEYS.cafeSalesUnsent, []);
+}
+
+export function getCafeSales(): CafeSale[] {
+  const byId = new Map(read<CafeSale[]>(KEYS.cafeSales, []).map((s) => [s.id, s]));
+  for (const s of readUnsentSales()) byId.set(s.id, s);
+  return [...byId.values()].sort((a, b) => (a.soldAt < b.soldAt ? 1 : -1));
+}
+
+// その日の、取り消されていない会計
+export function activeCafeSalesOn(date: string): CafeSale[] {
+  return getCafeSales().filter((s) => s.date === date && !s.voidedAt);
+}
+
+export function unsentCafeSalesCount(): number {
+  return readUnsentSales().length;
+}
+
+function queueCafeSale(sale: CafeSale): void {
+  write(KEYS.cafeSalesUnsent, [...readUnsentSales().filter((s) => s.id !== sale.id), sale]);
+}
+
+export function addCafeSale(input: {
+  userId: string;
+  date: string;
+  items: CafeReportItem[];
+  payment: CafePayment;
+  received?: number;
+}): CafeSale {
+  const sale: CafeSale = {
+    // 複数の端末で会計しても重ならないIDにする
+    id: `cafesale:${Date.now().toString(36)}-${uid()}${uid()}`,
+    date: input.date,
+    soldAt: new Date().toISOString(),
+    userId: input.userId,
+    items: input.items,
+    total: input.items.reduce((sum, i) => sum + i.price * i.qty, 0),
+    payment: input.payment,
+    received: input.received,
+  };
+  queueCafeSale(sale);
+  return sale;
+}
+
+// 会計の取り消し（記録は残す）
+export function voidCafeSale(id: string): void {
+  const sale = getCafeSales().find((s) => s.id === id);
+  if (!sale || sale.voidedAt) return;
+  queueCafeSale({ ...sale, voidedAt: new Date().toISOString() });
+}
+
+let flushing: Promise<void> | null = null;
+
+// 未送信の会計を送る。送れたものだけを未送信から外す（同時に何度呼んでも1回だけ動く）。
+export function flushCafeSales(): Promise<void> {
+  flushing ??= (async () => {
+    let progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (const sale of readUnsentSales()) {
+        if (!(await upsertCafeSale(sale))) continue;
+        progressed = true;
+        write(KEYS.cafeSales, [
+          ...read<CafeSale[]>(KEYS.cafeSales, []).filter((s) => s.id !== sale.id),
+          sale,
+        ]);
+        // 送っている間に取り消された場合は、未送信に残して次の周回で送り直す
+        write(
+          KEYS.cafeSalesUnsent,
+          readUnsentSales().filter((s) => JSON.stringify(s) !== JSON.stringify(sale))
+        );
+      }
+    }
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+// 会計の明細を、商品（名前・価格）ごとにまとめる
+export function summarizeSales(sales: CafeSale[]): CafeReportItem[] {
+  const map = new Map<string, CafeReportItem>();
+  for (const s of sales)
+    for (const i of s.items) {
+      const key = `${i.menuId}|${i.name}|${i.price}`;
+      const cur = map.get(key);
+      if (cur) cur.qty += i.qty;
+      else map.set(key, { ...i });
+    }
+  return [...map.values()];
+}
+
+// 日報。レジの記録がある日は、売れた商品と売上をレジの会計に置き換えて返す
+// （サーバー側でも同じ集計をするが、未送信の会計もすぐ反映されるようにここでも計算する）。
 export function getCafeReports(): CafeReport[] {
-  return read<CafeReport[]>(KEYS.cafeReports, []).sort((a, b) =>
-    a.date < b.date ? 1 : a.date > b.date ? -1 : 0
-  );
+  const byDate = new Map(readCafeReports().map((r) => [r.date, r]));
+  const salesByDate = new Map<string, CafeSale[]>();
+  for (const s of getCafeSales()) salesByDate.set(s.date, [...(salesByDate.get(s.date) ?? []), s]);
+
+  for (const [date, list] of salesByDate) {
+    const base = byDate.get(date);
+    const active = list.filter((s) => !s.voidedAt);
+    if (active.length > 0) {
+      const items = summarizeSales(active);
+      byDate.set(date, {
+        ...(base ?? {
+          id: cafeReportId(date),
+          date,
+          userId: list[0].userId,
+          expenses: [],
+          note: "",
+          updatedAt: list[0].soldAt,
+        }),
+        items,
+        sales: items.reduce((sum, i) => sum + i.price * i.qty, 0),
+        fromRegister: true,
+        manualItems: base?.fromRegister ? base.manualItems : base?.items,
+        manualSales: base?.fromRegister ? base.manualSales : base?.sales,
+      });
+    } else if (base?.fromRegister) {
+      // 会計をすべて取り消した日は、レジを使う前の手入力に戻す
+      byDate.set(date, {
+        ...base,
+        items: base.manualItems ?? [],
+        sales: base.manualSales ?? 0,
+        fromRegister: false,
+      });
+    }
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+function readCafeReports(): CafeReport[] {
+  return read<CafeReport[]>(KEYS.cafeReports, []);
+}
+
+// 日報のID。サーバーがレジの会計から日報を作るときと同じ形にする（同じ日の日報が2件にならないように）
+function cafeReportId(date: string): string {
+  return `cafereport:${getOrgId()}:${date}`;
 }
 
 export function cafeReportOn(date: string): CafeReport | null {
@@ -1198,9 +1341,9 @@ export function cafeReportOn(date: string): CafeReport | null {
 }
 
 // 同じ日の日報があれば上書き（IDは引き継ぐ）、なければ新規作成する。
-// 売上は売れた商品の「価格×数量」の合計で自動計算する（数量0の行は保存しない）。
-// 新規作成できるのは、LOCOMO CAFEの営業時間が登録されている日だけ（すでにある日報の編集は可）。
-// 戻り値の isNew は、新規作成だったかどうか（オーナーへの通知を新規のときだけにするため）。
+// 売上は「価格×数量」の合計。レジの記録がある日は、売れた商品はレジの会計を使う。
+// 新規作成できるのは、カフェの営業時間が登録されている日か、レジの記録がある日。
+// 戻り値の isNew は、初めて記入したかどうか（オーナーへの通知を最初の1回だけにするため）。
 export function saveCafeReport(input: {
   userId: string;
   date: string;
@@ -1208,15 +1351,17 @@ export function saveCafeReport(input: {
   expenses?: CafeReportExpense[];
   note: string;
 }): { ok: true; isNew: boolean } | { ok: false; error: string } {
-  const list = getCafeReports();
-  const existing = list.find((r) => r.date === input.date);
+  const list = readCafeReports();
+  const base = list.find((r) => r.date === input.date);
+  const existing = cafeReportOn(input.date);
   if (!existing && !cafeHoursOn(input.date))
-    return { ok: false, error: "この日はLOCOMO CAFEの営業が登録されていないため、日報を作成できません" };
-  const items = input.items.filter((i) => i.qty > 0);
+    return { ok: false, error: "この日はカフェの営業登録もレジの記録もないため、日報を作成できません" };
+  const register = activeCafeSalesOn(input.date).length > 0;
+  const items = register ? existing!.items : input.items.filter((i) => i.qty > 0);
   // その日の営業時間・メモをカレンダーの登録から写す（登録がなければ、すでにある日報の分を残す）
   const hours = cafeHoursOn(input.date);
   const report: CafeReport = {
-    id: existing?.id ?? `cafereport:${uid()}`,
+    id: base?.id ?? cafeReportId(input.date),
     date: input.date,
     userId: input.userId,
     items,
@@ -1229,16 +1374,20 @@ export function saveCafeReport(input: {
     openTime: hours?.openTime ?? existing?.openTime,
     closeTime: hours?.closeTime ?? existing?.closeTime,
     hoursNote: hours ? hours.note || undefined : existing?.hoursNote,
+    fromRegister: register,
+    manualItems: register ? existing?.manualItems : undefined,
+    manualSales: register ? existing?.manualSales : undefined,
     updatedAt: new Date().toISOString(),
   };
-  const next = existing ? list.map((r) => (r.id === existing.id ? report : r)) : [...list, report];
+  const next = base ? list.map((r) => (r.id === base.id ? report : r)) : [...list, report];
   write(KEYS.cafeReports, next);
-  syncCafeReports(next);
-  return { ok: true, isNew: !existing };
+  syncCafeReports([report]); // ほかの日の日報を古い内容で上書きしないよう、この日の分だけ送る
+  const isNew = !base || (!!base.fromRegister && !base.note && !base.expenses?.length);
+  return { ok: true, isNew };
 }
 
 export function deleteCafeReport(id: string): void {
-  write(KEYS.cafeReports, getCafeReports().filter((r) => r.id !== id));
+  write(KEYS.cafeReports, readCafeReports().filter((r) => r.id !== id));
   deleteRemote("cafe_reports", { id });
 }
 

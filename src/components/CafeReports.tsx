@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CafeMenuItem, CafeReport, User } from "../types";
 import {
+  activeCafeSalesOn,
   addCafeMenuItem,
   cafeReportOn,
   deleteCafeMenuItem,
@@ -87,7 +88,14 @@ export default function CafeReports({ me }: { me: User }) {
   // 日報を書けるのは、カフェの営業が登録されている日（今日まで）。
   // すでに日報がある日は、営業登録がなくても編集できるよう選択肢に含める。
   const today = todayStr();
-  const reportDates = new Set(getCafeReports().map((r) => r.date));
+  const reportByDate = new Map(getCafeReports().map((r) => [r.date, r]));
+  const reportDates = new Set(reportByDate.keys());
+  // 日付の選択肢に添える状態（レジの売上だけで、まだ何も記入していない日は区別する）
+  const reportLabel = (d: string) => {
+    const r = reportByDate.get(d);
+    if (!r) return "";
+    return r.fromRegister && !r.note && !(r.expenses ?? []).length ? "　レジ売上あり" : "　記入済み";
+  };
   const selectableDates = [
     ...new Set([
       ...getCafeHours().map((c) => c.date).filter((d) => d <= today),
@@ -175,7 +183,12 @@ export default function CafeReports({ me }: { me: User }) {
       .filter((i) => !menu.some((m) => m.id === i.menuId))
       .map((i) => ({ id: i.menuId, name: i.name, price: i.price, removed: true })),
   ];
-  const total = rows.reduce((sum, r) => sum + r.price * qtyOf(r.id), 0);
+  // レジの記録がある日は、売れた商品と売上はレジの会計から自動で入る（手入力しない）
+  const registerCount = date ? activeCafeSalesOn(date).length : 0;
+  const isRegisterDay = registerCount > 0;
+  const total = isRegisterDay
+    ? (saved?.sales ?? 0)
+    : rows.reduce((sum, r) => sum + r.price * qtyOf(r.id), 0);
 
   // 仕入れの行（発注商品）。保存済みの日報にある商品は、保存時点の単価で表示する
   const pLines = productLines(products, saved?.expenses);
@@ -196,14 +209,14 @@ export default function CafeReports({ me }: { me: User }) {
     );
     if (missing) return alert(`「${missing.name}」は単価が未設定です。金額を入力してください`);
     const expenses = [...productExpenses(pLines, productQtys, productAmts), ...exp.expenses];
-    if (items.length === 0 && expenses.length === 0 && !note.trim())
+    if (!isRegisterDay && items.length === 0 && expenses.length === 0 && !note.trim())
       return alert("売れた商品・経費・1日の様子のどれかを入力してください");
     const res = saveCafeReport({ userId: me.id, date, items, expenses, note });
     if (!res.ok) return alert(res.error);
     const { isNew } = res;
     if (isNew) {
       const owners = users.filter((u) => u.role === "owner").map((u) => u.id);
-      const sales = items.reduce((s, i) => s + i.price * i.qty, 0);
+      const sales = total;
       sendPushToUsers(
         owners,
         "カフェの日報が届きました",
@@ -303,8 +316,8 @@ export default function CafeReports({ me }: { me: User }) {
       {/* 日報の入力（カフェ管理人のみ） */}
       {canEdit && selectableDates.length === 0 && (
         <p className="muted" style={{ marginBottom: 20 }}>
-          日報を書けるのは、LOCOMO CAFEの営業が登録されている日だけです。
-          カレンダーで営業時間を登録すると、その日から日報を書けます。
+          日報を書けるのは、LOCOMO CAFEの営業が登録されている日か、レジの会計がある日です。
+          カレンダーで営業時間を登録するか、レジで会計すると、その日の日報を書けます。
         </p>
       )}
       {canEdit && selectableDates.length > 0 && (
@@ -315,7 +328,7 @@ export default function CafeReports({ me }: { me: User }) {
             {selectableDates.map((d) => (
               <option key={d} value={d}>
                 {dateLabel(d)}
-                {reportDates.has(d) ? "　記入済み" : ""}
+                {reportLabel(d)}
               </option>
             ))}
           </select>
@@ -329,35 +342,53 @@ export default function CafeReports({ me }: { me: User }) {
             <HoursInfo openTime={saved?.openTime} closeTime={saved?.closeTime} note={saved?.hoursNote} />
           );
         })()}
-        {saved && (
+        {saved && (!saved.fromRegister || saved.note || (saved.expenses ?? []).length > 0) && (
           <p className="muted small" style={{ margin: "0 0 6px" }}>
             この日の日報はすでにあります。保存すると上書きされます。
           </p>
         )}
 
-        <label style={{ marginTop: 6 }}>売れた商品（＋／−で数を入力）</label>
-        {rows.length === 0 ? (
-          <p className="muted small">
-            まだ販売商品が登録されていません。下の「販売商品の登録」から追加してください。
-          </p>
+        {isRegisterDay ? (
+          <>
+            <label style={{ marginTop: 6 }}>売れた商品（レジの会計{registerCount}件から自動入力）</label>
+            <div className="manage-grid">
+              {(saved?.items ?? []).map((i) => (
+                <div key={`${i.menuId}|${i.name}|${i.price}`} className="manage-tile">
+                  <div className="manage-name">{i.name}</div>
+                  <div className="manage-sub">
+                    {i.qty}個・{yen(i.price * i.qty)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
-          <div className="sold-grid">
-            {rows.map((r) => (
-              <QtyTile
-                key={r.id}
-                name={
-                  <>
-                    {r.name}
-                    {r.removed && <span className="tag muted"> 登録解除済み</span>}
-                  </>
-                }
-                lines={[yen(r.price)]}
-                value={qtys[r.id] ?? ""}
-                unit="個"
-                onChange={(next) => setQty(r.id, next)}
-              />
-            ))}
-          </div>
+          <>
+          <label style={{ marginTop: 6 }}>売れた商品（＋／−で数を入力）</label>
+          {rows.length === 0 ? (
+            <p className="muted small">
+              まだ販売商品が登録されていません。下の「販売商品の登録」から追加してください。
+            </p>
+          ) : (
+            <div className="sold-grid">
+              {rows.map((r) => (
+                <QtyTile
+                  key={r.id}
+                  name={
+                    <>
+                      {r.name}
+                      {r.removed && <span className="tag muted"> 登録解除済み</span>}
+                    </>
+                  }
+                  lines={[yen(r.price)]}
+                  value={qtys[r.id] ?? ""}
+                  unit="個"
+                  onChange={(next) => setQty(r.id, next)}
+                />
+              ))}
+            </div>
+          )}
+          </>
         )}
         <p style={{ margin: "10px 0 0", fontWeight: 700 }}>この日の売上: {yen(total)}</p>
 
@@ -409,6 +440,7 @@ export default function CafeReports({ me }: { me: User }) {
             <div key={r.id} className="req-card">
               <div className="req-card-head">
                 <span className="req-date">{dateLabel(r.date)}</span>
+                {r.fromRegister && <span className="tag">レジ集計</span>}
                 <span className="req-status approved">売上 {yen(r.sales)}</span>
               </div>
               <div className="req-card-meta" style={{ fontWeight: 700 }}>
@@ -453,17 +485,20 @@ export default function CafeReports({ me }: { me: User }) {
               </div>
               {canEdit && (
                 <div className="req-card-actions">
-                  <button
-                    className="ghost danger"
-                    onClick={() => {
-                      if (confirm(`${dateLabel(r.date)}の日報を削除しますか？`)) {
-                        deleteCafeReport(r.id);
-                        refresh();
-                      }
-                    }}
-                  >
-                    削除
-                  </button>
+                  {/* レジの記録がある日の日報は、会計から作り直されるので削除しない */}
+                  {activeCafeSalesOn(r.date).length === 0 && !r.fromRegister && (
+                    <button
+                      className="ghost danger"
+                      onClick={() => {
+                        if (confirm(`${dateLabel(r.date)}の日報を削除しますか？`)) {
+                          deleteCafeReport(r.id);
+                          refresh();
+                        }
+                      }}
+                    >
+                      削除
+                    </button>
+                  )}
                   <button
                     className="ghost"
                     onClick={() => {

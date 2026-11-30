@@ -332,6 +332,29 @@ export interface CafeExpenseItem {
   sortOrder: number;
 }
 
+// カフェのレジ：支払方法（記録するだけで、決済そのものは行わない）
+export type CafePayment = "cash" | "qr" | "card" | "other";
+export const CAFE_PAYMENTS: CafePayment[] = ["cash", "qr", "card", "other"];
+export const CAFE_PAYMENT_LABEL: Record<CafePayment, string> = {
+  cash: "現金",
+  qr: "QR決済",
+  card: "カード",
+  other: "その他",
+};
+
+// レジの会計1件。操作できるのはカフェ管理人だけ。取り消しは削除せず voidedAt を付ける。
+export interface CafeSale {
+  id: string;
+  date: string; // 会計した日 "YYYY-MM-DD"
+  soldAt: string; // 会計日時（ISO）
+  userId: string;
+  items: CafeReportItem[]; // 商品名・価格は会計時点の値
+  total: number; // 合計（税込・円）
+  payment: CafePayment;
+  received?: number; // 現金のときの預かり金額
+  voidedAt?: string; // 取り消した日時
+}
+
 // LOCOMO CAFEの日報（1日1件。オーナー・カフェ管理人だけが見られる）
 export interface CafeReport {
   id: string;
@@ -345,6 +368,10 @@ export interface CafeReport {
   openTime?: string; // "HH:MM"
   closeTime?: string; // "HH:MM"
   hoursNote?: string; // 営業日のメモ
+  // レジの記録がある日は、items と sales はレジの会計から自動で入る
+  fromRegister?: boolean;
+  manualItems?: CafeReportItem[]; // レジに置き換わる前の手入力（レジの会計をすべて取り消すと戻る）
+  manualSales?: number;
   updatedAt: string; // ISO日時
 }
 

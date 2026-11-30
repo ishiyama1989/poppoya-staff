@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 import {
   Calendar as CalendarIcon, Clock, Inbox, Banknote, Settings,
-  Users, BarChart2, LogOut, ClipboardList, History, Coffee, NotebookPen, type LucideIcon,
+  Users, BarChart2, LogOut, ClipboardList, History, Coffee, NotebookPen, Calculator, type LucideIcon,
 } from "lucide-react";
 import { ROLE_LABEL, type User } from "./types";
 import {
   countAwaitingAdmin,
+  flushCafeSales,
+  unsentCafeSalesCount,
   pendingCafeOrdersCount,
   pendingEventApprovalsForUser,
   pendingRequestsForUser,
@@ -23,6 +25,7 @@ import WorkHistory from "./components/WorkHistory";
 import ProfileSettings from "./components/ProfileSettings";
 import CafeOrders from "./components/CafeOrders";
 import CafeReports from "./components/CafeReports";
+import CafeRegister from "./components/CafeRegister";
 
 type Tab =
   | "calendar"
@@ -36,6 +39,7 @@ type Tab =
   | "tasks"
   | "cafeOrders"
   | "cafeReports"
+  | "register"
   | "history";
 
 export default function App({
@@ -56,6 +60,27 @@ export default function App({
 
   const isOwner = user.role === "owner";
   const isCafeManager = user.role === "cafe_manager";
+
+  // 送れていないレジの会計は、どのタブを開いていても自動で送り直す（起動時・通信の復帰時・30秒ごと）
+  const [, setFlushTick] = useState(0);
+  useEffect(() => {
+    if (!isCafeManager) return;
+    const flush = () => {
+      const before = unsentCafeSalesCount();
+      if (before === 0) return;
+      flushCafeSales().then(() => {
+        if (unsentCafeSalesCount() !== before) setFlushTick((t) => t + 1);
+      });
+    };
+    flush();
+    const timer = setInterval(flush, 30000);
+    window.addEventListener("online", flush);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", flush);
+    };
+  }, [isCafeManager]);
+  const unsentSales = isCafeManager ? unsentCafeSalesCount() : 0;
   const pendingCount = isOwner ? 0 : pendingRequestsForUser(user.id).length;
   const payCount = isOwner ? 0 : pendingEventApprovalsForUser(user.id).length;
   const taskCount = isOwner ? pendingRequestsSentByUser(user.id) : 0;
@@ -68,8 +93,15 @@ export default function App({
     ownerOnly?: boolean;
     memberOnly?: boolean;
     cafeOnly?: boolean;
+    cafeManagerOnly?: boolean;
   }[] = [
     { key: "calendar", label: "カレンダー", icon: CalendarIcon },
+    {
+      key: "register",
+      label: `レジ${unsentSales > 0 ? `（未送信${unsentSales}）` : ""}`,
+      icon: Calculator,
+      cafeManagerOnly: true,
+    },
     {
       key: "cafeOrders",
       label: `カフェの発注${cafeOrderCount > 0 ? `（${cafeOrderCount}）` : ""}`,
@@ -132,7 +164,8 @@ export default function App({
             (t) =>
               (!t.ownerOnly || isOwner) &&
               (!t.memberOnly || !isOwner) &&
-              (!t.cafeOnly || isOwner || isCafeManager)
+              (!t.cafeOnly || isOwner || isCafeManager) &&
+              (!t.cafeManagerOnly || isCafeManager)
           )
           .map((t) => (
             <button
@@ -172,6 +205,7 @@ export default function App({
         {tab === "tasks" && isOwner && <OwnerTasks me={user} />}
         {tab === "cafeOrders" && (isOwner || isCafeManager) && <CafeOrders me={user} />}
         {tab === "cafeReports" && (isOwner || isCafeManager) && <CafeReports me={user} />}
+        {tab === "register" && isCafeManager && <CafeRegister me={user} onSalesChange={() => setFlushTick((t) => t + 1)} />}
       </main>
     </div>
   );

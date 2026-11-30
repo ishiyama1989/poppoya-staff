@@ -375,6 +375,9 @@ create table cafe_reports (
   open_time text, -- その日のカフェ営業時間（カレンダーの登録を保存時に写す）
   close_time text,
   hours_note text, -- 営業日のメモ（同上）
+  from_register boolean not null default false, -- items/sales がレジの会計から自動で入っている
+  manual_items jsonb, -- レジに置き換わる前の手入力（会計をすべて取り消すと戻す）
+  manual_sales integer,
   updated_at timestamptz not null default now()
 );
 
@@ -520,3 +523,108 @@ create policy notif_del on notification_schedules for delete using (
 alter table shift_reminder_log enable row level security;
 
 NOTIFY pgrst, 'reload schema';
+
+-- ===== カフェのレジ =====
+-- 会計の記録。操作・閲覧はカフェ管理人のみ（オーナーは日報の合計だけを見る）。削除はできず、取り消しは voided_at を付ける。
+create table cafe_sales (
+  id text primary key,
+  org_id uuid not null references organizations(id) on delete cascade,
+  date text not null, -- 会計した日 "YYYY-MM-DD"
+  sold_at timestamptz not null default now(),
+  user_id uuid references profiles(id) on delete set null,
+  items jsonb not null default '[]', -- [{menuId,name,price,qty}]
+  total integer not null default 0,
+  payment text not null default 'cash', -- 'cash' | 'qr' | 'card' | 'other'
+  received integer, -- 現金の預かり金額
+  voided_at timestamptz -- 取り消した日時
+);
+create index cafe_sales_org_date on cafe_sales (org_id, date);
+
+alter table cafe_sales enable row level security;
+create policy cafesale_sel on cafe_sales for select using (
+  org_id = auth_org_id()
+  and exists (select 1 from profiles me where me.id = auth.uid() and me.role = 'cafe_manager')
+);
+create policy cafesale_ins on cafe_sales for insert with check (
+  org_id = auth_org_id()
+  and exists (select 1 from profiles me where me.id = auth.uid() and me.role = 'cafe_manager')
+);
+create policy cafesale_upd on cafe_sales for update using (
+  org_id = auth_org_id()
+  and exists (select 1 from profiles me where me.id = auth.uid() and me.role = 'cafe_manager')
+) with check (org_id = auth_org_id());
+
+-- 取り消した会計は、古い内容が送り直されても取り消しのままにする
+create or replace function cafe_sale_keep_void() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if old.voided_at is not null then new.voided_at := old.voided_at; end if;
+  return new;
+end $$;
+create trigger cafe_sale_keep_void before update on cafe_sales
+  for each row execute function cafe_sale_keep_void();
+
+-- その日のレジの集計（取り消しを除く）。下のトリガーからだけ使う
+create or replace function cafe_register_summary(p_org uuid, p_date text, out o_items jsonb, out o_sales integer, out o_cnt integer)
+language sql security definer set search_path = public as $$
+  with s as (
+    select * from cafe_sales where org_id = p_org and date = p_date and voided_at is null
+  ), l as (
+    select e.item->>'menuId' as menu_id, e.item->>'name' as name, (e.item->>'price')::int as price, sum((e.item->>'qty')::int)::int as qty
+    from s cross join lateral jsonb_array_elements(s.items) as e(item)
+    group by 1, 2, 3
+  )
+  select
+    coalesce((select jsonb_agg(jsonb_build_object('menuId', menu_id, 'name', name, 'price', price, 'qty', qty) order by name, price) from l), '[]'::jsonb),
+    coalesce((select sum(price * qty)::int from l), 0),
+    (select count(*)::int from s)
+$$;
+revoke all on function cafe_register_summary(uuid, text) from public, anon, authenticated;
+
+-- レジの会計がある日の日報は、保存するときに必ず会計の集計にする（手入力の分は manual_* に残す）
+create or replace function cafe_report_apply_register() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  select * into r from cafe_register_summary(new.org_id, new.date);
+  if r.o_cnt > 0 then
+    if tg_op = 'UPDATE' then
+      if not old.from_register and old.sales > 0 then
+        new.manual_items := old.items;
+        new.manual_sales := old.sales;
+      end if;
+    end if;
+    new.items := r.o_items;
+    new.sales := r.o_sales;
+    new.from_register := true;
+  end if;
+  return new;
+end $$;
+create trigger cafe_report_apply_register before insert or update on cafe_reports
+  for each row execute function cafe_report_apply_register();
+
+-- 会計・取り消しのたびに、その日の日報を作成・更新する
+create or replace function cafe_sale_sync_report() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  select * into r from cafe_register_summary(new.org_id, new.date);
+  if r.o_cnt > 0 then
+    update cafe_reports set updated_at = now() where org_id = new.org_id and date = new.date;
+    if not found then
+      insert into cafe_reports (id, org_id, date, user_id, updated_at)
+      values ('cafereport:' || new.org_id || ':' || new.date, new.org_id, new.date, new.user_id, now())
+      on conflict (id) do update set updated_at = now();
+    end if;
+  else
+    -- その日の会計がすべて取り消されたら、レジを使う前の内容に戻す
+    update cafe_reports
+      set items = coalesce(manual_items, '[]'::jsonb), sales = coalesce(manual_sales, 0),
+          from_register = false, manual_items = null, manual_sales = null, updated_at = now()
+      where org_id = new.org_id and date = new.date and from_register;
+  end if;
+  return null;
+end $$;
+create trigger cafe_sale_sync_report after insert or update on cafe_sales
+  for each row execute function cafe_sale_sync_report();
+

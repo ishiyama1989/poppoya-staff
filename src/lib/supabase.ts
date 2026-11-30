@@ -9,6 +9,7 @@ import type {
   CafeOrder,
   CafeProduct,
   CafeReport,
+  CafeSale,
   ChecklistItem,
   CommentTemplate,
   EventApproval,
@@ -32,6 +33,9 @@ export const supabase = createClient(
 
 // ---- 現在の組織コンテキスト（ログイン後に AppShell がセット） ----
 let CURRENT_ORG_ID: string | null = null;
+export function getOrgId(): string | null {
+  return CURRENT_ORG_ID;
+}
 export function setOrgId(id: string | null): void {
   CURRENT_ORG_ID = id;
 }
@@ -451,6 +455,7 @@ const toDbCafeReport = (r: CafeReport) => ({
   open_time: r.openTime ?? null,
   close_time: r.closeTime ?? null,
   hours_note: r.hoursNote ?? null,
+  from_register: r.fromRegister ?? false,
   updated_at: r.updatedAt,
 })
 
@@ -465,8 +470,75 @@ const fromDbCafeReport = (r: any): CafeReport => ({
   openTime: r.open_time ?? undefined,
   closeTime: r.close_time ?? undefined,
   hoursNote: r.hours_note || undefined,
+  fromRegister: r.from_register ?? false,
+  manualItems: Array.isArray(r.manual_items) ? r.manual_items : undefined,
+  manualSales: r.manual_sales ?? undefined,
   updatedAt: r.updated_at ?? new Date().toISOString(),
 })
+
+const toDbCafeSale = (s: CafeSale) => ({
+  id: s.id,
+  date: s.date,
+  sold_at: s.soldAt,
+  user_id: s.userId || null,
+  items: s.items,
+  total: s.total,
+  payment: s.payment,
+  received: s.received ?? null,
+  voided_at: s.voidedAt ?? null,
+})
+
+const fromDbCafeSale = (s: any): CafeSale => ({
+  id: s.id,
+  date: s.date,
+  soldAt: new Date(s.sold_at).toISOString(),
+  userId: s.user_id ?? '',
+  items: Array.isArray(s.items) ? s.items : [],
+  total: s.total ?? 0,
+  payment: (['cash', 'qr', 'card'].includes(s.payment) ? s.payment : 'other') as CafeSale['payment'],
+  received: s.received ?? undefined,
+  voidedAt: s.voided_at ? new Date(s.voided_at).toISOString() : undefined,
+})
+
+// レジの会計1件を保存する。成否を返す（失敗した会計は端末に残して送り直すため）。
+export async function upsertCafeSale(sale: CafeSale): Promise<boolean> {
+  if (!CURRENT_ORG_ID) return false
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 10000) // 通信が止まったままにならないよう打ち切る
+  try {
+    const { error } = await supabase
+      .from('cafe_sales')
+      .upsert({ ...toDbCafeSale(sale), org_id: CURRENT_ORG_ID }, { onConflict: 'id' })
+      .abortSignal(ctrl.signal)
+    if (error) console.error('[sync] cafe_sales の保存に失敗しました:', error.message)
+    return !error
+  } catch (e) {
+    console.error('[sync] cafe_sales の保存に失敗しました:', e)
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// レジの会計は件数が多くなるので、直近2か月分だけを読み込む（1回の取得は1000件までのため分けて取得する）。
+// それより前の日の売上は、日報に集計済みの値が残っている。
+async function fetchRecentCafeSales(): Promise<{ data: any[] | null; error: { message: string } | null }> {
+  const since = new Date()
+  since.setDate(since.getDate() - 62)
+  const cutoff = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`
+  const all: any[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('cafe_sales')
+      .select('*')
+      .gte('date', cutoff)
+      .order('id')
+      .range(from, from + 999)
+    if (error) return { data: null, error }
+    all.push(...(data ?? []))
+    if (!data || data.length < 1000) return { data: all, error: null }
+  }
+}
 
 const toDbShiftTemplate = (t: ShiftTemplate) => ({
   id: t.id,
@@ -687,7 +759,7 @@ export async function loadOrgData(): Promise<void> {
     templates, approvals, reservations,
     timeClocks, checklistItems, handoverNotes, attendanceAlerts,
     cafeHours, shiftTemplates, notificationSchedules, cafeOrders, cafeProducts,
-    reservationPlans, cafeReports, cafeMenuItems, cafeExpenseItems,
+    reservationPlans, cafeReports, cafeMenuItems, cafeExpenseItems, cafeSales,
   ] = await Promise.all([
     supabase.from('profiles').select('*'),
     supabase.from('schedule_events').select('*'),
@@ -711,6 +783,7 @@ export async function loadOrgData(): Promise<void> {
     supabase.from('cafe_reports').select('*'),
     supabase.from('cafe_menu_items').select('*'),
     supabase.from('cafe_expense_items').select('*'),
+    fetchRecentCafeSales(),
   ])
   // 読み込みに失敗したテーブルは上書きせず前回の内容を残し、原因を記録する。
   // （黙って空にすると、画面上はデータが消えたようにしか見えないため）
@@ -747,6 +820,7 @@ export async function loadOrgData(): Promise<void> {
   put('sns_cafe_reports', cafeReports, fromDbCafeReport)
   put('sns_cafe_menu_items', cafeMenuItems, fromDbCafeMenuItem)
   put('sns_cafe_expense_items', cafeExpenseItems, fromDbCafeExpenseItem)
+  put('sns_cafe_sales', cafeSales, fromDbCafeSale)
 }
 
 // ---- Hydration: Supabase → localStorage on app start（旧・単一テナント用。SaaS版では未使用） ----
