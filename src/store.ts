@@ -1485,6 +1485,17 @@ export function updateCafeMenuItem(
   );
 }
 
+// 商品を targetId の位置へ移動する（ほかの商品は1つずつずれる）。レジと日報の並び順になる。
+export function moveCafeMenuItem(id: string, targetId: string): void {
+  const list = getCafeMenuItems();
+  const from = list.findIndex((i) => i.id === id);
+  const to = list.findIndex((i) => i.id === targetId);
+  if (from < 0 || to < 0 || from === to) return;
+  const [moving] = list.splice(from, 1);
+  list.splice(to, 0, moving);
+  saveCafeMenuItems(list.map((i, n) => ({ ...i, sortOrder: n + 1 })));
+}
+
 export function deleteCafeMenuItem(id: string): void {
   write(KEYS.cafeMenuItems, getCafeMenuItems().filter((i) => i.id !== id));
   deleteRemote("cafe_menu_items", { id });

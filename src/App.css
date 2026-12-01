@@ -2002,3 +2002,18 @@ label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
 .reg-line-parts { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 .set-chips { margin-bottom: 6px; }
 .set-chips .pick { font-size: 12.5px; }
+
+/* ===== レジ：ボタンの並び替え ===== */
+.reg-layout.sorting { grid-template-columns: minmax(0, 1fr); }
+.reg-hidden { display: none; }
+.reg-sortstart { margin-top: 12px; }
+.reg-sortbar {
+  position: sticky; top: 0; z-index: 5;
+  background: #fff; border: 2px solid var(--primary); border-radius: var(--radius-sm);
+  padding: 10px 12px; margin-bottom: 10px; font-size: 13.5px;
+}
+.reg-sortwarn { color: var(--danger); font-size: 12.5px; margin-top: 4px; }
+.reg-sortbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.reg-sortbtns .primary { margin-left: auto; }
+.reg-item.sorting { border-style: dashed; }
+.reg-item.sorting.picked { border-style: solid; box-shadow: 0 0 0 3px var(--text); transform: scale(0.96); }

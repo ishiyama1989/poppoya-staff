@@ -14,6 +14,7 @@ import {
   flushCafeSales,
   getCafeMenuItems,
   getCafeSales,
+  moveCafeMenuItem,
   summarizeSales,
   unsentCafeSalesCount,
   voidCafeSale,
@@ -88,6 +89,10 @@ export default function CafeRegister({
   const [sending, setSending] = useState(false);
   const lock = useRef(false); // 連打で二重に会計しないように
   const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // HOT / ICE を選んでいる商品
+  // ボタンの並び替え中は、商品を押しても注文に入らない
+  const [sorting, setSorting] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null); // 動かす商品
+  const [sortMessage, setSortMessage] = useState("");
 
   const today = todayStr();
   const [viewDate, setViewDate] = useState(today);
@@ -176,18 +181,57 @@ export default function CafeRegister({
     send();
   }
 
+  // 選んだ商品と同じカテゴリー（画面で一緒に並ぶ商品）
+  const picked = menu.find((m) => m.id === pickedId);
+  const siblings = picked ? menu.filter((m) => m.category === picked.category) : [];
+  const pickedAt = picked ? siblings.findIndex((m) => m.id === picked.id) : -1;
+
+  function move(targetId: string) {
+    if (!picked) return;
+    moveCafeMenuItem(picked.id, targetId);
+    setSortMessage("");
+    refresh();
+  }
+
+  function tapForSort(m: CafeMenuItem) {
+    if (!picked) {
+      setPickedId(m.id);
+      setSortMessage("");
+    } else if (picked.id === m.id) {
+      setPickedId(null);
+    } else if (picked.category !== m.category) {
+      setSortMessage("違うカテゴリーの位置には移動できません。同じカテゴリーの中で移動してください。");
+    } else {
+      move(m.id);
+      setPickedId(null);
+    }
+  }
+
+  function endSorting() {
+    setSorting(false);
+    setPickedId(null);
+    setSortMessage("");
+  }
+
   const menuButton = (m: CafeMenuItem) => (
     <button
       key={m.id}
       type="button"
-      className={`reg-item ${tempClass(m.name)} ${qtyInCart(m.id) ? "on" : ""}`}
-      onClick={() => (asksTemperature(m, menu) ? setChoosing(m) : change(m.id, 1))}
+      className={`reg-item ${tempClass(m.name)} ${
+        sorting ? `sorting ${pickedId === m.id ? "picked" : ""}` : qtyInCart(m.id) ? "on" : ""
+      }`}
+      aria-pressed={sorting ? pickedId === m.id : undefined}
+      onClick={() => {
+        if (sorting) tapForSort(m);
+        else if (asksTemperature(m, menu)) setChoosing(m);
+        else change(m.id, 1);
+      }}
     >
       <span className="reg-item-name">
         <MenuName name={m.name} choose={asksTemperature(m, menu)} />
       </span>
       <span className="reg-item-price">{yen(m.price)}</span>
-      {qtyInCart(m.id) ? <span className="reg-item-qty">{qtyInCart(m.id)}</span> : null}
+      {!sorting && qtyInCart(m.id) ? <span className="reg-item-qty">{qtyInCart(m.id)}</span> : null}
     </button>
   );
 
@@ -253,8 +297,43 @@ export default function CafeRegister({
         </EditModal>
       )}
 
-      <div className="reg-layout">
+      <div className={`reg-layout ${sorting ? "sorting" : ""}`}>
         <div>
+          {sorting && (
+            <div className="reg-sortbar" role="status">
+              <div>
+                {picked ? (
+                  <>
+                    <strong>{plainName(picked.name)}</strong> の移動先の商品を押してください
+                  </>
+                ) : (
+                  "動かしたい商品を押してください"
+                )}
+              </div>
+              {sortMessage && <div className="reg-sortwarn">{sortMessage}</div>}
+              <div className="reg-sortbtns">
+                <button
+                  type="button"
+                  className="ghost mini"
+                  disabled={pickedAt <= 0}
+                  onClick={() => move(siblings[pickedAt - 1].id)}
+                >
+                  ◀ 前へ
+                </button>
+                <button
+                  type="button"
+                  className="ghost mini"
+                  disabled={pickedAt < 0 || pickedAt >= siblings.length - 1}
+                  onClick={() => move(siblings[pickedAt + 1].id)}
+                >
+                  後ろへ ▶
+                </button>
+                <button type="button" className="primary mini" onClick={endSorting}>
+                  並び替えを終える
+                </button>
+              </div>
+            </div>
+          )}
           {menu.length === 0 ? (
             <p className="muted">
               販売商品がまだありません。「カフェ日報」の一番下の「販売商品の登録」で追加してください。
@@ -282,11 +361,16 @@ export default function CafeRegister({
                   <div className="reg-menu">{g.items.map(menuButton)}</div>
                 </div>
               ))}
+              {!sorting && (
+                <button type="button" className="ghost mini reg-sortstart" onClick={() => setSorting(true)}>
+                  ⇅ ボタンの並び替え
+                </button>
+              )}
             </>
           )}
         </div>
 
-        <div className="settings-card reg-order">
+        <div className={`settings-card reg-order ${sorting ? "reg-hidden" : ""}`}>
           {done && (
             <div className="reg-done" role="status">
               <div>
@@ -418,7 +502,7 @@ export default function CafeRegister({
         </div>
       </div>
 
-      <div className="settings-card" style={{ marginTop: 20 }}>
+      <div className={`settings-card ${sorting ? "reg-hidden" : ""}`} style={{ marginTop: 20 }}>
         <div className="reg-sales-head">
           <h3 style={{ margin: 0 }}>売上管理</h3>
           <select value={viewDate} onChange={(e) => setViewDate(e.target.value)} aria-label="表示する日">
