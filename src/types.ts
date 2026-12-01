@@ -309,6 +309,7 @@ export interface CafeMenuItem {
   category?: CafeMenuCategory;
   chooseTemp?: boolean; // レジで会計するときに HOT / ICE を選ぶ
   components?: { menuId: string; qty: number }[]; // セットメニューの中身（単品の商品と数）
+  variants?: string[]; // 会計のときに選ぶ種類（例: リンゴ・オレンジ）。値段は同じ
 }
 
 // 日報に記録する、売れた商品1行分。商品名・価格はその日の時点のものを保存する

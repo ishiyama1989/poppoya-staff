@@ -9,9 +9,11 @@ import {
 } from "../types";
 import {
   asksTemperature,
+  countKey,
   countSingles,
   groupByCategory,
   hasSetParts,
+  mergeForDisplay,
   parseMenuName,
   plainName,
   setComponents,
@@ -276,8 +278,8 @@ export default function CafeReports({ me }: { me: User }) {
   const byItem = new Map<string, { name: string; qty: number; sales: number }>();
   for (const r of monthReports)
     for (const i of r.items) {
-      // 同じ商品でも HOT と ICE は別々に数える
-      const key = `${i.menuId}|${parseMenuName(i.name).temp ?? ""}`;
+      // 同じ商品でも、種類や HOT / ICE が違えば別々に数える
+      const key = countKey(i.menuId, i.name);
       const cur = byItem.get(key) ?? { name: i.name, qty: 0, sales: 0 };
       cur.qty += i.qty;
       cur.sales += i.price * i.qty;
@@ -398,7 +400,7 @@ export default function CafeReports({ me }: { me: User }) {
               売れた商品（レジの会計{registerCount > 0 ? `${registerCount}件` : ""}から自動入力）
             </label>
             <div className="manage-grid">
-              {(saved?.items ?? []).map((i, n) => (
+              {mergeForDisplay(saved?.items ?? []).map((i, n) => (
                 <div key={`${i.menuId}|${i.name}|${i.price}|${n}`} className="manage-tile">
                   <div className="manage-name">{i.name}</div>
                   <div className="manage-sub">
@@ -516,7 +518,9 @@ export default function CafeReports({ me }: { me: User }) {
               })()}
               {r.items.length > 0 && (
                 <div className="req-card-meta">
-                  {r.items.map((i) => `${i.name} × ${i.qty}`).join("、")}
+                  {mergeForDisplay(r.items)
+                    .map((i) => `${i.name} × ${i.qty}`)
+                    .join("、")}
                   {hasSetParts(r.items) && (
                     <div>
                       単品の数:{" "}
@@ -607,6 +611,9 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
                     <MenuName name={m.name} choose={asksTemperature(m, menu)} />
                   </div>
                   <div className="manage-sub">{yen(m.price)}</div>
+                  {m.category !== "set" && (m.variants?.length ?? 0) > 0 && (
+                    <div className="manage-sub">種類: {m.variants!.join("・")}</div>
+                  )}
                   {m.category === "set" && (
                     <div className="manage-sub">
                       中身:{" "}
@@ -737,6 +744,21 @@ function CafeMenuEditor({
   const setNeedsChoice = category === "set" && picked.some((m) => m.chooseTemp);
   const changePart = (id: string, delta: number) =>
     setPartCounts((cur) => ({ ...cur, [id]: Math.max(0, (cur[id] ?? 0) + delta) }));
+  // 会計のときに選ぶ種類（セットは中身の商品の種類を使う）
+  const [variants, setVariants] = useState<string[]>(value?.variants ?? []);
+  const [variantInput, setVariantInput] = useState("");
+  // 入力欄の文字を種類の一覧に足す（「、」で区切るとまとめて足せる）
+  function addedVariants(): string[] {
+    const typed = variantInput
+      .split(/[、,]/)
+      .map((v) => v.replace(/[（）()]/g, "").trim())
+      .filter(Boolean);
+    return [...new Set([...variants, ...typed])];
+  }
+  function addVariant() {
+    setVariants(addedVariants());
+    setVariantInput("");
+  }
   // レジで選ぶ商品は、名前の（HOT）（ICE）を外す
   const fullName = chooseTemp ? parseMenuName(name).base : name.trim();
 
@@ -747,7 +769,15 @@ function CafeMenuEditor({
       return alert("価格は0以上の数字で入力してください");
     const components =
       category === "set" ? picked.map((m) => ({ menuId: m.id, qty: parts[m.id] })) : [];
-    const input = { name: fullName, price: Math.round(p), category, chooseTemp, components };
+    const input = {
+      name: fullName,
+      price: Math.round(p),
+      category,
+      chooseTemp,
+      components,
+      // 追加ボタンを押し忘れた入力も保存する
+      variants: category === "set" ? [] : addedVariants(),
+    };
     if (value) updateCafeMenuItem(value.id, input);
     else addCafeMenuItem(input);
     onSave();
@@ -783,6 +813,43 @@ function CafeMenuEditor({
           </button>
         ))}
       </div>
+      {category !== "set" && (
+        <>
+          <label>種類の選択（任意・例: リンゴ、オレンジ、ブドウ）</label>
+          {variants.length > 0 && (
+            <div className="search-chips variant-chips">
+              {variants.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  className="pick on"
+                  aria-label={`${v}を削除`}
+                  onClick={() => setVariants(variants.filter((x) => x !== v))}
+                >
+                  {v} ✕
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="expense-edit" style={{ marginBottom: 4 }}>
+            <input
+              value={variantInput}
+              onChange={(e) => setVariantInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) addVariant();
+              }}
+              placeholder="種類の名前"
+              aria-label="種類の名前"
+            />
+            <button type="button" className="ghost mini" onClick={addVariant}>
+              ＋ 追加
+            </button>
+          </div>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            入れると、レジでこの商品を押したときに選びます。値段はどれも同じです。
+          </p>
+        </>
+      )}
       {category === "set" && (
         <>
           <label>セットの中身（単品の商品をタップして選ぶ）</label>
@@ -828,6 +895,11 @@ function CafeMenuEditor({
               <p className="muted small">
                 このセットが売れると、選んだ単品の数にも数えます（売上の金額はセットの価格です）。
               </p>
+              {picked.some((m) => (m.variants?.length ?? 0) > 0) && (
+                <p className="muted small" style={{ marginTop: 0 }}>
+                  中に種類を選ぶ商品があるので、レジでこのセットを押すと種類を選びます。
+                </p>
+              )}
               {setNeedsChoice && (
                 <p className="muted small" style={{ marginTop: 0 }}>
                   中に HOT / ICE を選ぶドリンクがあるので、レジでこのセットを押すと選びます。
@@ -879,7 +951,15 @@ function CafeMenuEditor({
           <label>レジのボタンの見え方</label>
           <div className={`reg-item preview ${tempClass(fullName)}`}>
             <span className="reg-item-name">
-              <MenuName name={fullName} choose={chooseTemp || setNeedsChoice} />
+              <MenuName
+                name={fullName}
+                choose={chooseTemp || setNeedsChoice}
+                pick={
+                  category === "set"
+                    ? picked.some((m) => (m.variants?.length ?? 0) > 0)
+                    : addedVariants().length > 0
+                }
+              />
             </span>
             <span className="reg-item-price">{yen(Number(price) || 0)}</span>
           </div>

@@ -20,10 +20,11 @@ import {
   voidCafeSale,
 } from "../store";
 import {
-  TEMPERATURES,
   asksTemperature,
-  composeMenuName,
+  choiceSteps,
+  composeItemName,
   groupByCategory,
+  mergeForDisplay,
   plainName,
   setParts,
   showCategoryHeadings,
@@ -47,16 +48,50 @@ function readCart(): Record<string, number> {
   }
 }
 
-// 注文のキー。会計で選んだ HOT / ICE は「商品ID#HOT」として別々に数える
-const cartKey = (id: string, temp?: Temperature) => (temp ? `${id}#${temp}` : id);
-const variantKeys = (id: string) => [cartKey(id), ...TEMPERATURES.map((t) => cartKey(id, t))];
+// 注文1行の内容。同じ商品でも、選んだ種類や HOT / ICE が違えば別の行にする
+interface Choice {
+  id: string; // 商品ID
+  variant?: string; // 選んだ種類
+  temp?: Temperature;
+  parts?: Record<string, string[]>; // セットの中身ごとに選んだ種類
+}
+
+const cartKey = (c: Choice): string => {
+  // 同じ組み合わせは同じ行になるように、順番をそろえる
+  const parts = Object.keys(c.parts ?? {})
+    .sort()
+    .map((k) => [k, [...c.parts![k]].sort()]);
+  return JSON.stringify([c.id, c.variant ?? "", c.temp ?? "", parts]);
+};
+
+function parseCartKey(key: string): Choice {
+  if (!key.startsWith("[")) {
+    // 以前の形式（「商品ID」「商品ID#HOT」）
+    const [id, temp] = key.split("#");
+    return { id, temp: temp as Temperature | undefined };
+  }
+  const [id, variant, temp, parts] = JSON.parse(key);
+  return {
+    id,
+    variant: variant || undefined,
+    temp: temp || undefined,
+    parts: Object.fromEntries(parts),
+  };
+}
 
 const dateLabel = (date: string) =>
   `${date.slice(5).replace("-", "/")}（${WEEKDAYS[new Date(`${date}T00:00:00`).getDay()]}）`;
 const timeLabel = (iso: string) =>
   new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+const partsLabel = (parts: NonNullable<CafeSale["items"][number]["parts"]>) =>
+  parts.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join("＋");
 const itemsLabel = (s: CafeSale) =>
-  s.items.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join("、");
+  s.items
+    .map((i) => {
+      const name = i.qty > 1 ? `${i.name} ×${i.qty}` : i.name;
+      return i.parts ? `${name}〔${partsLabel(i.parts)}〕` : name;
+    })
+    .join("、");
 
 // LOCOMO CAFEのレジ（カフェ管理人だけが使う）。会計の記録は日報の「売れた商品」と売上に自動で反映される。
 export default function CafeRegister({
@@ -88,7 +123,8 @@ export default function CafeRegister({
   const [done, setDone] = useState<CafeSale | null>(null); // 直前の会計（お釣りを見せる）
   const [sending, setSending] = useState(false);
   const lock = useRef(false); // 連打で二重に会計しないように
-  const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // HOT / ICE を選んでいる商品
+  // 種類や HOT / ICE を選んでいる商品と、ここまでに選んだ内容
+  const [choosing, setChoosing] = useState<{ item: CafeMenuItem; picks: string[] } | null>(null);
   // ボタンの並び替え中は、商品を押しても注文に入らない
   const [sorting, setSorting] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null); // 動かす商品
@@ -112,24 +148,53 @@ export default function CafeRegister({
     setCart(next);
   }
 
-  // 削除された商品は注文から外して数える
+  // 削除された商品は注文から外して数える。並びはレジのボタンの順
+  const cartEntries = Object.entries(cart)
+    .filter(([, qty]) => qty > 0)
+    .map(([key, qty]) => ({ key, qty, choice: parseCartKey(key) }));
   const lines = menu.flatMap((m) =>
-    variantKeys(m.id)
-      .filter((key) => (cart[key] ?? 0) > 0)
-      .map((key) => {
-        const temp = key.split("#")[1] as Temperature | undefined;
-        const name = plainName(m.name);
+    cartEntries
+      .filter((e) => e.choice.id === m.id)
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map(({ key, qty, choice }) => {
+        const parts = setParts(m, menu, choice.temp, choice.parts);
+        // セットで選んだ種類は、名前にも出して注文を見分けられるようにする
+        const picked = choice.variant ? [choice.variant] : Object.values(choice.parts ?? {}).flat();
         return {
           key,
           menuId: m.id,
-          name: temp ? composeMenuName(name, temp) : name,
+          name: composeItemName(m.name, picked, choice.temp),
           price: m.price,
-          qty: cart[key],
-          parts: setParts(m, menu, temp),
+          qty,
+          parts,
         };
       })
   );
-  const qtyInCart = (id: string) => variantKeys(id).reduce((s, key) => s + (cart[key] ?? 0), 0);
+  const qtyInCart = (id: string) =>
+    cartEntries.filter((e) => e.choice.id === id).reduce((s, e) => s + e.qty, 0);
+
+  // 商品を押したとき：選ぶものがあれば順番に聞き、なければそのまま注文に入れる
+  function tapItem(m: CafeMenuItem) {
+    if (choiceSteps(m, menu).length > 0) setChoosing({ item: m, picks: [] });
+    else change(cartKey({ id: m.id }), 1);
+  }
+
+  const steps = choosing ? choiceSteps(choosing.item, menu) : [];
+  const step = choosing ? steps[choosing.picks.length] : undefined;
+
+  function pickOption(value: string) {
+    if (!choosing) return;
+    const picks = [...choosing.picks, value];
+    if (picks.length < steps.length) return setChoosing({ ...choosing, picks });
+    const choice: Choice = { id: choosing.item.id, parts: {} };
+    steps.forEach((s, n) => {
+      if (s.isTemperature) choice.temp = picks[n] as Temperature;
+      else if (s.componentId) (choice.parts![s.componentId] ??= []).push(picks[n]);
+      else choice.variant = picks[n];
+    });
+    change(cartKey(choice), 1);
+    setChoosing(null);
+  }
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const receivedNum = Number(received) || 0;
   const changeAmount = receivedNum - total;
@@ -223,12 +288,15 @@ export default function CafeRegister({
       aria-pressed={sorting ? pickedId === m.id : undefined}
       onClick={() => {
         if (sorting) tapForSort(m);
-        else if (asksTemperature(m, menu)) setChoosing(m);
-        else change(m.id, 1);
+        else tapItem(m);
       }}
     >
       <span className="reg-item-name">
-        <MenuName name={m.name} choose={asksTemperature(m, menu)} />
+        <MenuName
+          name={m.name}
+          choose={asksTemperature(m, menu)}
+          pick={choiceSteps(m, menu).some((s) => !s.isTemperature)}
+        />
       </span>
       <span className="reg-item-price">{yen(m.price)}</span>
       {!sorting && qtyInCart(m.id) ? <span className="reg-item-qty">{qtyInCart(m.id)}</span> : null}
@@ -245,7 +313,8 @@ export default function CafeRegister({
     p,
     amount: dayActive.filter((s) => s.payment === p).reduce((s, x) => s + x.total, 0),
   }));
-  const soldItems = summarizeSales(dayActive).sort((a, b) => b.qty - a.qty);
+  const daySummary = summarizeSales(dayActive);
+  const soldItems = mergeForDisplay(daySummary).sort((a, b) => b.qty - a.qty);
   const unsent = unsentCafeSalesCount();
 
   return (
@@ -274,26 +343,38 @@ export default function CafeRegister({
         </p>
       )}
 
-      {choosing && (
-        <EditModal title={plainName(choosing.name)} onClose={() => setChoosing(null)}>
-          <p className="muted small" style={{ marginTop: 0 }}>
-            HOT か ICE を選んでください。
+      {choosing && step && (
+        <EditModal title={plainName(choosing.item.name)} onClose={() => setChoosing(null)}>
+          <p style={{ marginTop: 0, fontWeight: 700 }}>
+            {step.isTemperature ? "HOT か ICE を選んでください" : `${step.title} の種類を選んでください`}
+            {steps.length > 1 && (
+              <span className="muted small">
+                {" "}
+                （{choosing.picks.length + 1} / {steps.length}）
+              </span>
+            )}
           </p>
-          <div className="temp-choice">
-            {TEMPERATURES.map((t) => (
+          <div className={step.isTemperature ? "temp-choice" : "variant-choice"}>
+            {step.options.map((o) => (
               <button
-                key={t}
+                key={o}
                 type="button"
-                className={t.toLowerCase()}
-                onClick={() => {
-                  change(cartKey(choosing.id, t), 1);
-                  setChoosing(null);
-                }}
+                className={step.isTemperature ? o.toLowerCase() : ""}
+                onClick={() => pickOption(o)}
               >
-                {t}
+                {o}
               </button>
             ))}
           </div>
+          {choosing.picks.length > 0 && (
+            <button
+              type="button"
+              className="ghost full"
+              onClick={() => setChoosing({ ...choosing, picks: choosing.picks.slice(0, -1) })}
+            >
+              ‹ 前の選択に戻る
+            </button>
+          )}
         </EditModal>
       )}
 
@@ -392,7 +473,7 @@ export default function CafeRegister({
                   {l.name}
                   {l.parts && (
                     <span className="reg-line-parts">
-                      {l.parts.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join("＋")}
+                      {partsLabel(l.parts)}
                     </span>
                   )}
                 </span>
@@ -545,7 +626,7 @@ export default function CafeRegister({
           </div>
         )}
 
-        <SingleCounts items={soldItems} />
+        <SingleCounts items={daySummary} />
 
         <strong className="small" style={{ display: "block", marginTop: 14 }}>
           会計の履歴

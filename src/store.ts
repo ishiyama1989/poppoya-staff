@@ -1442,6 +1442,7 @@ export function addCafeMenuItem(input: {
   category?: CafeMenuCategory;
   chooseTemp?: boolean;
   components?: CafeMenuItem["components"];
+  variants?: string[];
 }): CafeMenuItem {
   const list = getCafeMenuItems();
   const max = list.reduce((m, i) => Math.max(m, i.sortOrder), 0);
@@ -1453,6 +1454,7 @@ export function addCafeMenuItem(input: {
     category: input.category,
     chooseTemp: input.chooseTemp ?? false,
     components: input.components ?? [],
+    variants: input.variants ?? [],
   };
   saveCafeMenuItems([...list, item]);
   return item;
@@ -1460,13 +1462,14 @@ export function addCafeMenuItem(input: {
 
 export function updateCafeMenuItem(
   id: string,
-  // category が undefined なら未分類。chooseTemp・components を省くと今の設定のまま
+  // category が undefined なら未分類。chooseTemp・components・variants を省くと今の設定のまま
   input: {
     name: string;
     price: number;
     category?: CafeMenuCategory;
     chooseTemp?: boolean;
     components?: CafeMenuItem["components"];
+    variants?: string[];
   }
 ): void {
   saveCafeMenuItems(
@@ -1479,6 +1482,7 @@ export function updateCafeMenuItem(
             category: input.category,
             chooseTemp: input.chooseTemp ?? i.chooseTemp,
             components: input.components ?? i.components,
+            variants: input.variants ?? i.variants,
           }
         : i
     )

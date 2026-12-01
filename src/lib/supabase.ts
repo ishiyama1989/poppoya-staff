@@ -426,6 +426,7 @@ const toDbCafeMenuItem = (m: CafeMenuItem) => ({
   category: m.category ?? null,
   choose_temp: m.chooseTemp ?? false,
   components: m.components ?? [],
+  variants: m.variants ?? [],
 })
 
 const fromDbCafeMenuItem = (m: any): CafeMenuItem => ({
@@ -436,6 +437,7 @@ const fromDbCafeMenuItem = (m: any): CafeMenuItem => ({
   category: ['drink', 'food', 'set'].includes(m.category) ? m.category : undefined,
   chooseTemp: !!m.choose_temp,
   components: Array.isArray(m.components) ? m.components : [],
+  variants: Array.isArray(m.variants) ? m.variants : [],
 })
 
 const toDbCafeExpenseItem = (e: CafeExpenseItem) => ({

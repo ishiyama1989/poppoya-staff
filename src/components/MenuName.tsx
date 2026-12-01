@@ -8,9 +8,11 @@ const withBreakPoints = (text: string): string =>
 export default function MenuName({
   name,
   choose = false,
+  pick = false,
 }: {
   name: string;
   choose?: boolean; // レジで HOT / ICE を選ぶ商品
+  pick?: boolean; // レジで種類を選ぶ商品
 }) {
   const { base, temp } = parseMenuName(name);
   // 1行が長い名前は、少し小さい文字にして折り返しを減らす
@@ -25,6 +27,7 @@ export default function MenuName({
         </span>
       )}
       <span className={`menu-name-text ${long ? "long" : ""}`}>{withBreakPoints(base)}</span>
+      {pick && <span className="variant-badge">種類を選ぶ</span>}
     </>
   );
 }

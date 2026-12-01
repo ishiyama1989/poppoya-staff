@@ -352,7 +352,8 @@ create table cafe_menu_items (
   sort_order integer not null default 0,
   category text, -- 'drink'（ドリンク） | 'food'（フード） | 'set'（セットメニュー） | null（未分類）
   choose_temp boolean not null default false, -- レジで会計するときに HOT / ICE を選ぶ
-  components jsonb not null default '[]' -- セットの中身 [{menuId,qty}]
+  components jsonb not null default '[]', -- セットの中身 [{menuId,qty}]
+  variants jsonb not null default '[]' -- 会計のときに選ぶ種類 ["リンゴ","オレンジ"]
 );
 
 -- 日報の経費の項目（仕入れ・ガス代など）。日報で選ぶ候補

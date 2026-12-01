@@ -2017,3 +2017,16 @@ label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
 .reg-sortbtns .primary { margin-left: auto; }
 .reg-item.sorting { border-style: dashed; }
 .reg-item.sorting.picked { border-style: solid; box-shadow: 0 0 0 3px var(--text); transform: scale(0.96); }
+
+/* ===== 商品の種類（リンゴ・オレンジなど） ===== */
+.variant-badge {
+  display: inline-block; align-self: flex-start; margin-top: 3px; padding: 2px 6px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 700; line-height: 1.3; color: var(--text); background: rgba(0,0,0,0.07);
+}
+.variant-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.variant-choice button {
+  min-height: 72px; padding: 8px; font-family: inherit; font-size: 18px; font-weight: 800;
+  background: var(--primary-light); color: var(--text); border: 2px solid var(--primary);
+  border-radius: var(--radius-sm); cursor: pointer; touch-action: manipulation; word-break: break-all;
+}
+.variant-chips { margin-bottom: 8px; }

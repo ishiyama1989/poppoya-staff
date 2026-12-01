@@ -85,16 +85,63 @@ export function asksTemperature(m: CafeMenuItem, menu: CafeMenuItem[]): boolean 
   return !!m.chooseTemp || setComponents(m, menu).some((c) => c.item.chooseTemp);
 }
 
-// 売れたときに記録するセットの中身。選んだ温度は中のドリンクに反映する
+// ---- 種類（リンゴ・オレンジなど） ----
+// 名前は「カクテルジュース（リンゴ）」、HOT / ICE もある場合は「コーヒー（濃いめ）（HOT）」の順にする
+export function composeItemName(name: string, variants: string[], temp?: Temperature): string {
+  const base = plainName(name);
+  if (variants.length === 0) return temp ? composeMenuName(base, temp) : base;
+  // 名前に（HOT）などがある商品は、種類をその前に入れる
+  const own = parseMenuName(base);
+  // 同じ種類が複数あれば「ブドウ×2」とまとめる
+  const counts = new Map<string, number>();
+  for (const v of variants) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const label = [...counts].map(([v, n]) => (n > 1 ? `${v}×${n}` : v)).join("・");
+  const withVariant = `${own.base}（${label}）`;
+  const t = temp ?? own.temp;
+  return t ? composeMenuName(withVariant, t) : withVariant;
+}
+
+// 会計のときに順番に聞くこと
+export interface ChoiceStep {
+  key: string; // "self" または "中身の商品ID#何個目"
+  componentId?: string; // セットの中身の種類を選ぶ場合
+  title: string;
+  options: string[];
+  isTemperature?: boolean;
+}
+
+export function choiceSteps(m: CafeMenuItem, menu: CafeMenuItem[]): ChoiceStep[] {
+  const steps: ChoiceStep[] = [];
+  if (m.variants?.length)
+    steps.push({ key: "self", title: plainName(m.name), options: m.variants });
+  for (const { item, qty } of setComponents(m, menu)) {
+    if (!item.variants?.length) continue;
+    // 同じ商品が2個以上入るセットは、1個ずつ選ぶ
+    for (let n = 1; n <= qty; n++)
+      steps.push({
+        key: `${item.id}#${n}`,
+        componentId: item.id,
+        title: qty > 1 ? `${plainName(item.name)}（${n}個目）` : plainName(item.name),
+        options: item.variants,
+      });
+  }
+  if (asksTemperature(m, menu))
+    steps.push({ key: "temp", title: "HOT / ICE", options: [...TEMPERATURES], isTemperature: true });
+  return steps;
+}
+
+// 売れたときに記録するセットの中身。選んだ温度は中のドリンクに、選んだ種類は中の商品に反映する
 // （HOT と ICE を別々の商品にしている場合は、選んだ温度のほうの商品として数える）。
 export function setParts(
   set: CafeMenuItem,
   menu: CafeMenuItem[],
-  temp?: Temperature
+  temp?: Temperature,
+  chosen: Record<string, string[]> = {} // 中身の商品ID → 選んだ種類（1個ずつ）
 ): CafeSetPart[] | undefined {
-  const parts = setComponents(set, menu).map(({ item, qty }) => {
+  const parts = setComponents(set, menu).flatMap(({ item, qty }) => {
     let menuId = item.id;
     let name = plainName(item.name);
+    let partTemp: Temperature | undefined;
     if (temp) {
       const own = parseMenuName(name);
       if (own.temp && own.temp !== temp) {
@@ -103,14 +150,44 @@ export function setParts(
           return other.temp === temp && other.base === own.base;
         });
         if (sibling) menuId = sibling.id;
-        name = composeMenuName(own.base, temp);
+        name = own.base;
+        partTemp = temp;
       } else if (!own.temp && item.chooseTemp) {
-        name = composeMenuName(name, temp);
+        partTemp = temp;
       }
     }
-    return { menuId, name, qty };
+    const picks = chosen[item.id] ?? [];
+    if (picks.length === 0) return [{ menuId, name: composeItemName(name, [], partTemp), qty }];
+    // 種類ごとにまとめる（リンゴ2個なら1行で数2）
+    const counts = new Map<string, number>();
+    for (const v of picks) counts.set(v, (counts.get(v) ?? 0) + 1);
+    return [...counts].map(([v, n]) => ({ menuId, name: composeItemName(name, [v], partTemp), qty: n }));
   });
   return parts.length > 0 ? parts : undefined;
+}
+
+// 商品を数えるときのキー。同じ商品でも、種類や HOT / ICE が違えば別々に数える
+export function countKey(menuId: string, name: string): string {
+  const suffix = name.match(/(?:[（(][^（）()]*[）)]\s*)+$/)?.[0] ?? "";
+  const normalized = suffix
+    .replace(/ホット|hot/gi, "HOT")
+    .replace(/アイス|ice/gi, "ICE")
+    .replace(/\s/g, "")
+    .replace(/\(/g, "（")
+    .replace(/\)/g, "）");
+  return `${menuId}|${normalized}`;
+}
+
+// 一覧に出すときは、名前と値段が同じ行をまとめる（セットは中身の種類が違っても1行にする）
+export function mergeForDisplay(items: CafeReportItem[]): CafeReportItem[] {
+  const map = new Map<string, CafeReportItem>();
+  for (const i of items) {
+    const key = `${i.menuId}|${i.name}|${i.price}`;
+    const cur = map.get(key);
+    if (cur) cur.qty += i.qty;
+    else map.set(key, { menuId: i.menuId, name: i.name, price: i.price, qty: i.qty });
+  }
+  return [...map.values()];
 }
 
 export interface SingleCount {
@@ -124,7 +201,7 @@ export interface SingleCount {
 export function countSingles(items: CafeReportItem[]): SingleCount[] {
   const map = new Map<string, SingleCount>();
   const add = (menuId: string, name: string, qty: number, inSet: boolean) => {
-    const key = `${menuId}|${parseMenuName(name).temp ?? ""}`;
+    const key = countKey(menuId, name);
     const cur = map.get(key) ?? { key, name, qty: 0, fromSet: 0 };
     cur.qty += qty;
     if (inSet) cur.fromSet += qty;
