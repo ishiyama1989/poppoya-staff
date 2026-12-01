@@ -190,6 +190,52 @@ export function mergeForDisplay(items: CafeReportItem[]): CafeReportItem[] {
   return [...map.values()];
 }
 
+// ---- 選んだ内容から、注文や日報の1行を作る ----
+export interface Choice {
+  id: string; // 商品ID
+  variant?: string; // 選んだ種類
+  temp?: Temperature;
+  parts?: Record<string, string[]>; // セットの中身ごとに選んだ種類
+}
+
+export function lineFromChoice(
+  m: CafeMenuItem,
+  menu: CafeMenuItem[],
+  choice: Choice
+): Omit<CafeReportItem, "qty"> {
+  // 同じ組み合わせは同じ名前・中身になるように、順番をそろえる
+  const chosen = Object.fromEntries(
+    Object.keys(choice.parts ?? {})
+      .sort()
+      .map((k) => [k, [...choice.parts![k]].sort()])
+  );
+  const parts = setParts(m, menu, choice.temp, chosen);
+  // セットで選んだ種類は、名前にも出して見分けられるようにする
+  const picked = choice.variant ? [choice.variant] : Object.values(chosen).flat();
+  return {
+    menuId: m.id,
+    name: composeItemName(m.name, picked, choice.temp),
+    price: m.price,
+    ...(parts && { parts }),
+  };
+}
+
+// 同じ商品・同じ選択の行を見分けるキー
+export const lineKey = (i: Pick<CafeReportItem, "menuId" | "name" | "parts">): string =>
+  JSON.stringify([i.menuId, i.name, i.parts ?? null]);
+
+// 行の名前から、選んだ内容だけを取り出す（「コーヒー（HOT）」→「HOT」）
+export function optionLabel(lineName: string, productName: string): string {
+  const base = parseMenuName(plainName(productName)).base;
+  if (!lineName.startsWith(base)) return lineName;
+  const label = lineName
+    .slice(base.length)
+    .trim()
+    .replace(/^[（(]|[）)]$/g, "")
+    .replace(/[）)]\s*[（(]/g, " / ");
+  return label || "指定なし";
+}
+
 export interface SingleCount {
   key: string;
   name: string;

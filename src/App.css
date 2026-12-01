@@ -2030,3 +2030,11 @@ label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
   border-radius: var(--radius-sm); cursor: pointer; touch-action: manipulation; word-break: break-all;
 }
 .variant-chips { margin-bottom: 8px; }
+
+/* ===== 日報の手入力：種類や HOT / ICE がある商品 ===== */
+.sold-tile.choice-tile { grid-column: 1 / -1; }
+.choice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.choice-head .sold-name { min-height: 0; }
+.choice-head button { flex: none; }
+.reg-line.choice-row:last-child { border-bottom: none; }
+.choice-row input { flex: none; width: 56px; margin: 0; padding: 6px 2px; text-align: center; font-weight: 700; }

@@ -17,12 +17,11 @@ import {
   parseMenuName,
   plainName,
   setComponents,
-  setParts,
-  showCategoryHeadings,
   tempClass,
 } from "../lib/cafeMenu";
 import MenuName from "./MenuName";
 import SingleCounts from "./SingleCounts";
+import SoldEntry, { soldLinesOf, soldQty, type SoldLine } from "./SoldEntry";
 import {
   activeCafeSalesOn,
   addCafeMenuItem,
@@ -43,7 +42,7 @@ import {
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { sendPushToUsers } from "../lib/push";
 import EditModal from "./EditModal";
-import QtyTile, { applyQty, type QtyUpdate } from "./QtyTile";
+import { applyQty } from "./QtyTile";
 import {
   CafeExpenseSettings,
   DayBalance,
@@ -129,10 +128,10 @@ export default function CafeReports({ me }: { me: User }) {
   const [date, setDate] = useState(() =>
     selectableDates.includes(today) ? today : (selectableDates[0] ?? "")
   );
-  // 数量は入力途中の文字列のまま持ち、保存・集計のときだけ数値にする
-  const [qtys, setQtys] = useState<Record<string, string>>(() => {
+  // 手入力の「売れた商品」（数は入力途中の文字列のまま持つ）
+  const [soldLines, setSoldLines] = useState<SoldLine[]>(() => {
     const d = selectableDates.includes(today) ? today : (selectableDates[0] ?? "");
-    return qtysOf(d ? cafeReportOn(d) : null);
+    return soldLinesOf(d ? cafeReportOn(d)?.items : undefined);
   });
   const [note, setNote] = useState(() => {
     const d = selectableDates.includes(today) ? today : (selectableDates[0] ?? "");
@@ -159,10 +158,6 @@ export default function CafeReports({ me }: { me: User }) {
     setVersion((v) => v + 1);
   }
 
-  function qtysOf(r: CafeReport | null): Record<string, string> {
-    return Object.fromEntries((r?.items ?? []).map((i) => [i.menuId, String(i.qty)]));
-  }
-
   function qtysOfExpenses(list: CafeReport["expenses"]): Record<string, string> {
     return Object.fromEntries(
       (list ?? []).filter((e) => e.productId).map((e) => [e.productId!, String(e.qty ?? 0)])
@@ -181,7 +176,7 @@ export default function CafeReports({ me }: { me: User }) {
   function loadDate(d: string) {
     const r = cafeReportOn(d);
     setDate(d);
-    setQtys(qtysOf(r));
+    setSoldLines(soldLinesOf(r?.items));
     setNote(r?.note ?? "");
     setExpenseRows(rowsFromExpenses(r?.expenses, categories));
     setProductQtys(qtysOfExpenses(r?.expenses));
@@ -189,61 +184,24 @@ export default function CafeReports({ me }: { me: User }) {
     setMessage("");
   }
 
-  const qtyOf = (id: string) => Math.max(0, Math.floor(Number(qtys[id]) || 0));
-
-  // 入力欄の行：登録中の販売商品 ＋ すでに日報にあるが商品が削除された行。
-  // 日報にある商品の価格は、保存時点の価格を使う（あとから価格を変えても過去の売上が動かない）。
   const saved = date ? cafeReportOn(date) : null;
-  const savedById = new Map((saved?.items ?? []).map((i) => [i.menuId, i]));
-  const rows = [
-    ...menu.map((m) => ({
-      id: m.id,
-      name: plainName(m.name),
-      label: m.name, // ボタンに出す名前（改行つき）
-      price: savedById.get(m.id)?.price ?? m.price,
-      // セットの中身も、保存済みの日報では保存時点のものを使う
-      parts: savedById.has(m.id) ? savedById.get(m.id)!.parts : setParts(m, menu),
-      removed: false,
-      category: m.category,
-    })),
-    ...(saved?.items ?? [])
-      .filter((i) => !menu.some((m) => m.id === i.menuId))
-      .map((i) => ({
-        id: i.menuId,
-        name: i.name,
-        label: i.name,
-        price: i.price,
-        parts: i.parts,
-        removed: true,
-        category: undefined,
-      })),
-  ];
-  const rowGroups = groupByCategory(rows, (r) => r.category);
   // レジの記録がある日は、売れた商品と売上はレジの会計から自動で入る（手入力しない）
   const registerCount = date ? activeCafeSalesOn(date).length : 0;
   // 直近2か月より前の日は会計を読み込んでいないので、日報の印でも判定する
   const isRegisterDay = registerCount > 0 || !!(date && cafeReportOn(date)?.fromRegister);
   const total = isRegisterDay
     ? (saved?.sales ?? 0)
-    : rows.reduce((sum, r) => sum + r.price * qtyOf(r.id), 0);
+    : soldLines.reduce((sum, l) => sum + l.price * soldQty(l), 0);
 
   // 仕入れの行（発注商品）。保存済みの日報にある商品は、保存時点の単価で表示する
   const pLines = productLines(products, saved?.expenses);
   const expenseTotal = productsTotal(pLines, productQtys, productAmts) + rowsTotal(expenseRows);
 
-  const setQty = (id: string, next: QtyUpdate) => setQtys((cur) => applyQty(cur, id, next));
-
   function save() {
     if (!date) return alert("日付を選んでください");
-    const items = rows
-      .filter((r) => qtyOf(r.id) > 0)
-      .map((r) => ({
-        menuId: r.id,
-        name: r.name,
-        price: r.price,
-        qty: qtyOf(r.id),
-        ...(r.parts && { parts: r.parts }),
-      }));
+    const items = soldLines
+      .filter((l) => soldQty(l) > 0)
+      .map((l) => ({ ...l, qty: soldQty(l) }));
     const exp = expensesFromRows(expenseRows, categories);
     if (!exp.ok) return alert(exp.error);
     // 単価がない商品は、金額が入っていないと経費が0円になってしまうので確認する
@@ -413,35 +371,7 @@ export default function CafeReports({ me }: { me: User }) {
         ) : (
           <>
           <label style={{ marginTop: 6 }}>売れた商品（＋／−で数を入力）</label>
-          {rows.length === 0 ? (
-            <p className="muted small">
-              まだ販売商品が登録されていません。下の「販売商品の登録」から追加してください。
-            </p>
-          ) : (
-            rowGroups.map((g) => (
-              <div key={g.key}>
-                {showCategoryHeadings(rowGroups) && <div className="menu-heading">{g.label}</div>}
-                <div className="sold-grid">
-                  {g.items.map((r) => (
-                    <QtyTile
-                      key={r.id}
-                      className={tempClass(r.label)}
-                      name={
-                        <>
-                          <MenuName name={r.label} />
-                          {r.removed && <span className="tag muted"> 登録解除済み</span>}
-                        </>
-                      }
-                      lines={[yen(r.price)]}
-                      value={qtys[r.id] ?? ""}
-                      unit="個"
-                      onChange={(next) => setQty(r.id, next)}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
+          <SoldEntry key={date} menu={menu} lines={soldLines} setLines={setSoldLines} />
           </>
         )}
         <p style={{ margin: "10px 0 0", fontWeight: 700 }}>この日の売上: {yen(total)}</p>

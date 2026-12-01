@@ -22,17 +22,17 @@ import {
 import {
   asksTemperature,
   choiceSteps,
-  composeItemName,
   groupByCategory,
   mergeForDisplay,
   plainName,
-  setParts,
+  lineFromChoice,
   showCategoryHeadings,
   tempClass,
   type MenuGroupKey,
+  type Choice,
   type Temperature,
 } from "../lib/cafeMenu";
-import EditModal from "./EditModal";
+import ChoiceModal from "./ChoiceModal";
 import MenuName from "./MenuName";
 import SingleCounts from "./SingleCounts";
 import { WEEKDAYS, todayStr } from "../lib/date";
@@ -48,14 +48,7 @@ function readCart(): Record<string, number> {
   }
 }
 
-// 注文1行の内容。同じ商品でも、選んだ種類や HOT / ICE が違えば別の行にする
-interface Choice {
-  id: string; // 商品ID
-  variant?: string; // 選んだ種類
-  temp?: Temperature;
-  parts?: Record<string, string[]>; // セットの中身ごとに選んだ種類
-}
-
+// 注文のキー。同じ商品でも、選んだ種類や HOT / ICE が違えば別の行にする
 const cartKey = (c: Choice): string => {
   // 同じ組み合わせは同じ行になるように、順番をそろえる
   const parts = Object.keys(c.parts ?? {})
@@ -123,8 +116,7 @@ export default function CafeRegister({
   const [done, setDone] = useState<CafeSale | null>(null); // 直前の会計（お釣りを見せる）
   const [sending, setSending] = useState(false);
   const lock = useRef(false); // 連打で二重に会計しないように
-  // 種類や HOT / ICE を選んでいる商品と、ここまでに選んだ内容
-  const [choosing, setChoosing] = useState<{ item: CafeMenuItem; picks: string[] } | null>(null);
+  const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // 種類や HOT / ICE を選んでいる商品
   // ボタンの並び替え中は、商品を押しても注文に入らない
   const [sorting, setSorting] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null); // 動かす商品
@@ -156,45 +148,17 @@ export default function CafeRegister({
     cartEntries
       .filter((e) => e.choice.id === m.id)
       .sort((a, b) => a.key.localeCompare(b.key))
-      .map(({ key, qty, choice }) => {
-        const parts = setParts(m, menu, choice.temp, choice.parts);
-        // セットで選んだ種類は、名前にも出して注文を見分けられるようにする
-        const picked = choice.variant ? [choice.variant] : Object.values(choice.parts ?? {}).flat();
-        return {
-          key,
-          menuId: m.id,
-          name: composeItemName(m.name, picked, choice.temp),
-          price: m.price,
-          qty,
-          parts,
-        };
-      })
+      .map(({ key, qty, choice }) => ({ key, qty, ...lineFromChoice(m, menu, choice) }))
   );
   const qtyInCart = (id: string) =>
     cartEntries.filter((e) => e.choice.id === id).reduce((s, e) => s + e.qty, 0);
 
-  // 商品を押したとき：選ぶものがあれば順番に聞き、なければそのまま注文に入れる
+  // 商品を押したとき：選ぶものがあれば聞き、なければそのまま注文に入れる
   function tapItem(m: CafeMenuItem) {
-    if (choiceSteps(m, menu).length > 0) setChoosing({ item: m, picks: [] });
+    if (choiceSteps(m, menu).length > 0) setChoosing(m);
     else change(cartKey({ id: m.id }), 1);
   }
 
-  const steps = choosing ? choiceSteps(choosing.item, menu) : [];
-  const step = choosing ? steps[choosing.picks.length] : undefined;
-
-  function pickOption(value: string) {
-    if (!choosing) return;
-    const picks = [...choosing.picks, value];
-    if (picks.length < steps.length) return setChoosing({ ...choosing, picks });
-    const choice: Choice = { id: choosing.item.id, parts: {} };
-    steps.forEach((s, n) => {
-      if (s.isTemperature) choice.temp = picks[n] as Temperature;
-      else if (s.componentId) (choice.parts![s.componentId] ??= []).push(picks[n]);
-      else choice.variant = picks[n];
-    });
-    change(cartKey(choice), 1);
-    setChoosing(null);
-  }
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const receivedNum = Number(received) || 0;
   const changeAmount = receivedNum - total;
@@ -343,39 +307,16 @@ export default function CafeRegister({
         </p>
       )}
 
-      {choosing && step && (
-        <EditModal title={plainName(choosing.item.name)} onClose={() => setChoosing(null)}>
-          <p style={{ marginTop: 0, fontWeight: 700 }}>
-            {step.isTemperature ? "HOT か ICE を選んでください" : `${step.title} の種類を選んでください`}
-            {steps.length > 1 && (
-              <span className="muted small">
-                {" "}
-                （{choosing.picks.length + 1} / {steps.length}）
-              </span>
-            )}
-          </p>
-          <div className={step.isTemperature ? "temp-choice" : "variant-choice"}>
-            {step.options.map((o) => (
-              <button
-                key={o}
-                type="button"
-                className={step.isTemperature ? o.toLowerCase() : ""}
-                onClick={() => pickOption(o)}
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-          {choosing.picks.length > 0 && (
-            <button
-              type="button"
-              className="ghost full"
-              onClick={() => setChoosing({ ...choosing, picks: choosing.picks.slice(0, -1) })}
-            >
-              ‹ 前の選択に戻る
-            </button>
-          )}
-        </EditModal>
+      {choosing && (
+        <ChoiceModal
+          item={choosing}
+          menu={menu}
+          onClose={() => setChoosing(null)}
+          onDone={(choice) => {
+            change(cartKey(choice), 1);
+            setChoosing(null);
+          }}
+        />
       )}
 
       <div className={`reg-layout ${sorting ? "sorting" : ""}`}>
