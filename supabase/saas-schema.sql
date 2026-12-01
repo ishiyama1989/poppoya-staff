@@ -351,7 +351,8 @@ create table cafe_menu_items (
   price integer not null default 0, -- 販売価格（円）
   sort_order integer not null default 0,
   category text, -- 'drink'（ドリンク） | 'food'（フード） | 'set'（セットメニュー） | null（未分類）
-  choose_temp boolean not null default false -- レジで会計するときに HOT / ICE を選ぶ
+  choose_temp boolean not null default false, -- レジで会計するときに HOT / ICE を選ぶ
+  components jsonb not null default '[]' -- セットの中身 [{menuId,qty}]
 );
 
 -- 日報の経費の項目（仕入れ・ガス代など）。日報で選ぶ候補
@@ -572,12 +573,16 @@ language sql security definer set search_path = public as $$
   with s as (
     select * from cafe_sales where org_id = p_org and date = p_date and voided_at is null
   ), l as (
-    select e.item->>'menuId' as menu_id, e.item->>'name' as name, (e.item->>'price')::int as price, sum((e.item->>'qty')::int)::int as qty
+    -- parts はセットメニューの中身（単品の数を数えるために残す）
+    select e.item->>'menuId' as menu_id, e.item->>'name' as name, (e.item->>'price')::int as price,
+      e.item->'parts' as parts, sum((e.item->>'qty')::int)::int as qty
     from s cross join lateral jsonb_array_elements(s.items) as e(item)
-    group by 1, 2, 3
+    group by 1, 2, 3, 4
   )
   select
-    coalesce((select jsonb_agg(jsonb_build_object('menuId', menu_id, 'name', name, 'price', price, 'qty', qty) order by name, price) from l), '[]'::jsonb),
+    coalesce((select jsonb_agg(
+      jsonb_strip_nulls(jsonb_build_object('menuId', menu_id, 'name', name, 'price', price, 'qty', qty, 'parts', parts))
+      order by name, price) from l), '[]'::jsonb),
     coalesce((select sum(price * qty)::int from l), 0),
     (select count(*)::int from s)
 $$;

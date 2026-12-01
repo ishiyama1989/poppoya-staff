@@ -1280,7 +1280,8 @@ export function summarizeSales(sales: CafeSale[]): CafeReportItem[] {
   const map = new Map<string, CafeReportItem>();
   for (const s of sales)
     for (const i of s.items) {
-      const key = `${i.menuId}|${i.name}|${i.price}`;
+      // セットは、中身が違えば別の行にする
+      const key = `${i.menuId}|${i.name}|${i.price}|${JSON.stringify(i.parts ?? null)}`;
       const cur = map.get(key);
       if (cur) cur.qty += i.qty;
       else map.set(key, { ...i });
@@ -1440,6 +1441,7 @@ export function addCafeMenuItem(input: {
   price: number;
   category?: CafeMenuCategory;
   chooseTemp?: boolean;
+  components?: CafeMenuItem["components"];
 }): CafeMenuItem {
   const list = getCafeMenuItems();
   const max = list.reduce((m, i) => Math.max(m, i.sortOrder), 0);
@@ -1450,6 +1452,7 @@ export function addCafeMenuItem(input: {
     sortOrder: max + 1,
     category: input.category,
     chooseTemp: input.chooseTemp ?? false,
+    components: input.components ?? [],
   };
   saveCafeMenuItems([...list, item]);
   return item;
@@ -1457,8 +1460,14 @@ export function addCafeMenuItem(input: {
 
 export function updateCafeMenuItem(
   id: string,
-  // category が undefined なら未分類。chooseTemp を省くと今の設定のまま
-  input: { name: string; price: number; category?: CafeMenuCategory; chooseTemp?: boolean }
+  // category が undefined なら未分類。chooseTemp・components を省くと今の設定のまま
+  input: {
+    name: string;
+    price: number;
+    category?: CafeMenuCategory;
+    chooseTemp?: boolean;
+    components?: CafeMenuItem["components"];
+  }
 ): void {
   saveCafeMenuItems(
     getCafeMenuItems().map((i) =>
@@ -1469,6 +1478,7 @@ export function updateCafeMenuItem(
             price: input.price,
             category: input.category,
             chooseTemp: input.chooseTemp ?? i.chooseTemp,
+            components: input.components ?? i.components,
           }
         : i
     )

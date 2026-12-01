@@ -20,10 +20,11 @@ import {
 } from "../store";
 import {
   TEMPERATURES,
+  asksTemperature,
   composeMenuName,
   groupByCategory,
-  parseMenuName,
   plainName,
+  setParts,
   showCategoryHeadings,
   tempClass,
   type MenuGroupKey,
@@ -31,6 +32,7 @@ import {
 } from "../lib/cafeMenu";
 import EditModal from "./EditModal";
 import MenuName from "./MenuName";
+import SingleCounts from "./SingleCounts";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
 
@@ -47,9 +49,6 @@ function readCart(): Record<string, number> {
 // 注文のキー。会計で選んだ HOT / ICE は「商品ID#HOT」として別々に数える
 const cartKey = (id: string, temp?: Temperature) => (temp ? `${id}#${temp}` : id);
 const variantKeys = (id: string) => [cartKey(id), ...TEMPERATURES.map((t) => cartKey(id, t))];
-
-// 「レジで HOT / ICE を選ぶ」にした商品は、押したときに選ぶ（商品名で決まっている場合は聞かない）
-const asksTemperature = (m: CafeMenuItem) => !!m.chooseTemp && !parseMenuName(m.name).temp;
 
 const dateLabel = (date: string) =>
   `${date.slice(5).replace("-", "/")}（${WEEKDAYS[new Date(`${date}T00:00:00`).getDay()]}）`;
@@ -121,6 +120,7 @@ export default function CafeRegister({
           name: temp ? composeMenuName(name, temp) : name,
           price: m.price,
           qty: cart[key],
+          parts: setParts(m, menu, temp),
         };
       })
   );
@@ -157,7 +157,13 @@ export default function CafeRegister({
     const sale = addCafeSale({
       userId: me.id,
       date,
-      items: lines.map(({ menuId, name, price, qty }) => ({ menuId, name, price, qty })),
+      items: lines.map(({ menuId, name, price, qty, parts }) => ({
+        menuId,
+        name,
+        price,
+        qty,
+        ...(parts && { parts }),
+      })),
       payment,
       received: payment === "cash" ? receivedNum : undefined,
     });
@@ -175,10 +181,10 @@ export default function CafeRegister({
       key={m.id}
       type="button"
       className={`reg-item ${tempClass(m.name)} ${qtyInCart(m.id) ? "on" : ""}`}
-      onClick={() => (asksTemperature(m) ? setChoosing(m) : change(m.id, 1))}
+      onClick={() => (asksTemperature(m, menu) ? setChoosing(m) : change(m.id, 1))}
     >
       <span className="reg-item-name">
-        <MenuName name={m.name} choose={m.chooseTemp} />
+        <MenuName name={m.name} choose={asksTemperature(m, menu)} />
       </span>
       <span className="reg-item-price">{yen(m.price)}</span>
       {qtyInCart(m.id) ? <span className="reg-item-qty">{qtyInCart(m.id)}</span> : null}
@@ -298,7 +304,14 @@ export default function CafeRegister({
           ) : (
             lines.map((l) => (
               <div key={l.key} className="reg-line">
-                <span className="reg-line-name">{l.name}</span>
+                <span className="reg-line-name">
+                  {l.name}
+                  {l.parts && (
+                    <span className="reg-line-parts">
+                      {l.parts.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join("＋")}
+                    </span>
+                  )}
+                </span>
                 <button type="button" onClick={() => change(l.key, -1)} aria-label={`${l.name}を減らす`}>
                   −
                 </button>
@@ -436,8 +449,8 @@ export default function CafeRegister({
           <div style={{ marginTop: 14 }}>
             <strong className="small">売れた商品</strong>
             <div className="manage-grid">
-              {soldItems.map((i) => (
-                <div key={`${i.menuId}|${i.name}|${i.price}`} className="manage-tile">
+              {soldItems.map((i, n) => (
+                <div key={`${i.menuId}|${i.name}|${i.price}|${n}`} className="manage-tile">
                   <div className="manage-name">{i.name}</div>
                   <div className="manage-sub">
                     {i.qty}個・{yen(i.price * i.qty)}
@@ -447,6 +460,8 @@ export default function CafeRegister({
             </div>
           </div>
         )}
+
+        <SingleCounts items={soldItems} />
 
         <strong className="small" style={{ display: "block", marginTop: 14 }}>
           会計の履歴

@@ -8,13 +8,19 @@ import {
   type User,
 } from "../types";
 import {
+  asksTemperature,
+  countSingles,
   groupByCategory,
+  hasSetParts,
   parseMenuName,
   plainName,
+  setComponents,
+  setParts,
   showCategoryHeadings,
   tempClass,
 } from "../lib/cafeMenu";
 import MenuName from "./MenuName";
+import SingleCounts from "./SingleCounts";
 import {
   activeCafeSalesOn,
   addCafeMenuItem,
@@ -193,6 +199,8 @@ export default function CafeReports({ me }: { me: User }) {
       name: plainName(m.name),
       label: m.name, // ボタンに出す名前（改行つき）
       price: savedById.get(m.id)?.price ?? m.price,
+      // セットの中身も、保存済みの日報では保存時点のものを使う
+      parts: savedById.has(m.id) ? savedById.get(m.id)!.parts : setParts(m, menu),
       removed: false,
       category: m.category,
     })),
@@ -203,6 +211,7 @@ export default function CafeReports({ me }: { me: User }) {
         name: i.name,
         label: i.name,
         price: i.price,
+        parts: i.parts,
         removed: true,
         category: undefined,
       })),
@@ -226,7 +235,13 @@ export default function CafeReports({ me }: { me: User }) {
     if (!date) return alert("日付を選んでください");
     const items = rows
       .filter((r) => qtyOf(r.id) > 0)
-      .map((r) => ({ menuId: r.id, name: r.name, price: r.price, qty: qtyOf(r.id) }));
+      .map((r) => ({
+        menuId: r.id,
+        name: r.name,
+        price: r.price,
+        qty: qtyOf(r.id),
+        ...(r.parts && { parts: r.parts }),
+      }));
     const exp = expensesFromRows(expenseRows, categories);
     if (!exp.ok) return alert(exp.error);
     // 単価がない商品は、金額が入っていないと経費が0円になってしまうので確認する
@@ -314,6 +329,7 @@ export default function CafeReports({ me }: { me: User }) {
           </button>
         </div>
         <MonthSummary totals={monthTotals} breakdown={expenseBreakdown} />
+        <SingleCounts items={monthReports.flatMap((r) => r.items)} />
         {itemRanking.length > 0 && (
           <div style={{ marginTop: 12 }}>
             <strong className="small">商品別（売れた順）</strong>
@@ -382,8 +398,8 @@ export default function CafeReports({ me }: { me: User }) {
               売れた商品（レジの会計{registerCount > 0 ? `${registerCount}件` : ""}から自動入力）
             </label>
             <div className="manage-grid">
-              {(saved?.items ?? []).map((i) => (
-                <div key={`${i.menuId}|${i.name}|${i.price}`} className="manage-tile">
+              {(saved?.items ?? []).map((i, n) => (
+                <div key={`${i.menuId}|${i.name}|${i.price}|${n}`} className="manage-tile">
                   <div className="manage-name">{i.name}</div>
                   <div className="manage-sub">
                     {i.qty}個・{yen(i.price * i.qty)}
@@ -501,6 +517,14 @@ export default function CafeReports({ me }: { me: User }) {
               {r.items.length > 0 && (
                 <div className="req-card-meta">
                   {r.items.map((i) => `${i.name} × ${i.qty}`).join("、")}
+                  {hasSetParts(r.items) && (
+                    <div>
+                      単品の数:{" "}
+                      {countSingles(r.items)
+                        .map((c) => `${c.name} × ${c.qty}`)
+                        .join("、")}
+                    </div>
+                  )}
                 </div>
               )}
               {(r.expenses ?? []).length > 0 && (
@@ -580,9 +604,17 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
               {g.items.map((m) => (
                 <div key={m.id} className={`manage-tile ${tempClass(m.name)}`}>
                   <div className="manage-name">
-                    <MenuName name={m.name} choose={m.chooseTemp} />
+                    <MenuName name={m.name} choose={asksTemperature(m, menu)} />
                   </div>
                   <div className="manage-sub">{yen(m.price)}</div>
+                  {m.category === "set" && (
+                    <div className="manage-sub">
+                      中身:{" "}
+                      {setComponents(m, menu)
+                        .map((c) => plainName(c.item.name) + (c.qty > 1 ? ` ×${c.qty}` : ""))
+                        .join("、") || "未設定（編集で選べます）"}
+                    </div>
+                  )}
                   {/* 一覧からそのままカテゴリーを選べる */}
                   <select
                     className="manage-category"
@@ -606,7 +638,8 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
                   </select>
                   {/* ドリンクとセットは、一覧からそのまま切り替えられる（名前で温度が決まっている商品は除く） */}
                   {(m.category === "drink" || m.category === "set" || m.chooseTemp) &&
-                    !parseMenuName(m.name).temp && (
+                    !parseMenuName(m.name).temp &&
+                    !setComponents(m, menu).some((c) => c.item.chooseTemp) && (
                       <label className="manage-check">
                         <input
                           type="checkbox"
@@ -631,7 +664,13 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
                     <button
                       className="ghost danger mini"
                       onClick={() => {
-                        if (confirm(`販売商品「${plainName(m.name)}」を削除しますか？`)) {
+                        const sets = menu.filter((x) =>
+                          setComponents(x, menu).some((c) => c.item.id === m.id)
+                        );
+                        const warn = sets.length
+                          ? `\nセット「${sets.map((x) => plainName(x.name)).join("」「")}」の中身に使われています。削除すると中身から外れます。`
+                          : "";
+                        if (confirm(`販売商品「${plainName(m.name)}」を削除しますか？${warn}`)) {
                           deleteCafeMenuItem(m.id);
                           onChange();
                         }
@@ -660,6 +699,7 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
           <CafeMenuEditor
             key={editing === "new" ? "new" : editing.id}
             value={editing === "new" ? null : editing}
+            menu={menu}
             onCancel={() => setEditing(null)}
             onSave={() => {
               setEditing(null);
@@ -674,10 +714,12 @@ function CafeMenuSettings({ menu, onChange }: { menu: CafeMenuItem[]; onChange: 
 
 function CafeMenuEditor({
   value,
+  menu,
   onCancel,
   onSave,
 }: {
   value: CafeMenuItem | null;
+  menu: CafeMenuItem[];
   onCancel: () => void;
   onSave: () => void;
 }) {
@@ -686,6 +728,15 @@ function CafeMenuEditor({
   // 手入力しやすいよう文字列のまま保持し、保存時にだけ数値へ変換する
   const [price, setPrice] = useState(value ? String(value.price) : "");
   const [category, setCategory] = useState<CafeMenuCategory | undefined>(value?.category);
+  // セットの中身：単品の商品ID → 数
+  const [parts, setPartCounts] = useState<Record<string, number>>(() =>
+    Object.fromEntries((value?.components ?? []).map((c) => [c.menuId, c.qty]))
+  );
+  const singles = menu.filter((m) => m.category !== "set" && m.id !== value?.id);
+  const picked = singles.filter((m) => (parts[m.id] ?? 0) > 0);
+  const setNeedsChoice = category === "set" && picked.some((m) => m.chooseTemp);
+  const changePart = (id: string, delta: number) =>
+    setPartCounts((cur) => ({ ...cur, [id]: Math.max(0, (cur[id] ?? 0) + delta) }));
   // レジで選ぶ商品は、名前の（HOT）（ICE）を外す
   const fullName = chooseTemp ? parseMenuName(name).base : name.trim();
 
@@ -694,7 +745,9 @@ function CafeMenuEditor({
     const p = Number(price);
     if (price.trim() === "" || !Number.isFinite(p) || p < 0)
       return alert("価格は0以上の数字で入力してください");
-    const input = { name: fullName, price: Math.round(p), category, chooseTemp };
+    const components =
+      category === "set" ? picked.map((m) => ({ menuId: m.id, qty: parts[m.id] })) : [];
+    const input = { name: fullName, price: Math.round(p), category, chooseTemp, components };
     if (value) updateCafeMenuItem(value.id, input);
     else addCafeMenuItem(input);
     onSave();
@@ -730,7 +783,61 @@ function CafeMenuEditor({
           </button>
         ))}
       </div>
-      {(category !== "food" || chooseTemp) && (
+      {category === "set" && (
+        <>
+          <label>セットの中身（単品の商品をタップして選ぶ）</label>
+          {singles.length === 0 ? (
+            <p className="muted small">先に単品の商品を登録してください。</p>
+          ) : (
+            <>
+              <div className="search-chips set-chips">
+                {singles.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`pick ${(parts[m.id] ?? 0) > 0 ? "on" : ""}`}
+                    aria-pressed={(parts[m.id] ?? 0) > 0}
+                    onClick={() =>
+                      setPartCounts((cur) => ({ ...cur, [m.id]: (cur[m.id] ?? 0) > 0 ? 0 : 1 }))
+                    }
+                  >
+                    {plainName(m.name)}
+                  </button>
+                ))}
+              </div>
+              {picked.map((m) => (
+                <div key={m.id} className="reg-line set-line">
+                  <span className="reg-line-name">{plainName(m.name)}</span>
+                  <button
+                    type="button"
+                    onClick={() => changePart(m.id, -1)}
+                    aria-label={`${plainName(m.name)}を減らす`}
+                  >
+                    −
+                  </button>
+                  <span className="reg-line-qty">{parts[m.id]}</span>
+                  <button
+                    type="button"
+                    onClick={() => changePart(m.id, 1)}
+                    aria-label={`${plainName(m.name)}を増やす`}
+                  >
+                    ＋
+                  </button>
+                </div>
+              ))}
+              <p className="muted small">
+                このセットが売れると、選んだ単品の数にも数えます（売上の金額はセットの価格です）。
+              </p>
+              {setNeedsChoice && (
+                <p className="muted small" style={{ marginTop: 0 }}>
+                  中に HOT / ICE を選ぶドリンクがあるので、レジでこのセットを押すと選びます。
+                </p>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {(category !== "food" || chooseTemp) && !setNeedsChoice && (
         <>
           <label>レジで HOT / ICE を選べるようにする</label>
           <div className="slot-picker" style={{ marginBottom: 10 }}>
@@ -772,7 +879,7 @@ function CafeMenuEditor({
           <label>レジのボタンの見え方</label>
           <div className={`reg-item preview ${tempClass(fullName)}`}>
             <span className="reg-item-name">
-              <MenuName name={fullName} choose={chooseTemp} />
+              <MenuName name={fullName} choose={chooseTemp || setNeedsChoice} />
             </span>
             <span className="reg-item-price">{yen(Number(price) || 0)}</span>
           </div>

@@ -308,6 +308,7 @@ export interface CafeMenuItem {
   sortOrder: number;
   category?: CafeMenuCategory;
   chooseTemp?: boolean; // レジで会計するときに HOT / ICE を選ぶ
+  components?: { menuId: string; qty: number }[]; // セットメニューの中身（単品の商品と数）
 }
 
 // 日報に記録する、売れた商品1行分。商品名・価格はその日の時点のものを保存する
@@ -316,6 +317,14 @@ export interface CafeReportItem {
   menuId: string;
   name: string;
   price: number;
+  qty: number;
+  parts?: CafeSetPart[]; // セットメニューの中身（売れた時点のもの）。単品の数に数える
+}
+
+// セット1つに含まれる単品
+export interface CafeSetPart {
+  menuId: string;
+  name: string; // HOT / ICE を選んだ場合は「コーヒー（HOT）」
   qty: number;
 }
 

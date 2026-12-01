@@ -1,4 +1,11 @@
-import { CAFE_MENU_CATEGORIES, CAFE_MENU_CATEGORY_LABEL, type CafeMenuCategory } from "../types";
+import {
+  CAFE_MENU_CATEGORIES,
+  CAFE_MENU_CATEGORY_LABEL,
+  type CafeMenuCategory,
+  type CafeMenuItem,
+  type CafeReportItem,
+  type CafeSetPart,
+} from "../types";
 
 export type MenuGroupKey = CafeMenuCategory | "none";
 
@@ -57,3 +64,78 @@ export function tempClass(name: string): string {
   const { temp } = parseMenuName(name);
   return temp ? `temp-${temp.toLowerCase()}` : "";
 }
+
+// ---- セットメニューの中身 ----
+// セットの中身のうち、今も登録されている単品
+export function setComponents(
+  set: CafeMenuItem,
+  menu: CafeMenuItem[]
+): { item: CafeMenuItem; qty: number }[] {
+  if (set.category !== "set") return [];
+  return (set.components ?? []).flatMap((c) => {
+    const item = menu.find((m) => m.id === c.menuId);
+    return item && c.qty > 0 ? [{ item, qty: c.qty }] : [];
+  });
+}
+
+// 会計のときに HOT / ICE を選ぶ商品。セットは、中に選ぶドリンクがあれば選ぶ。
+// 商品名で温度が決まっている場合は聞かない。
+export function asksTemperature(m: CafeMenuItem, menu: CafeMenuItem[]): boolean {
+  if (parseMenuName(m.name).temp) return false;
+  return !!m.chooseTemp || setComponents(m, menu).some((c) => c.item.chooseTemp);
+}
+
+// 売れたときに記録するセットの中身。選んだ温度は中のドリンクに反映する
+// （HOT と ICE を別々の商品にしている場合は、選んだ温度のほうの商品として数える）。
+export function setParts(
+  set: CafeMenuItem,
+  menu: CafeMenuItem[],
+  temp?: Temperature
+): CafeSetPart[] | undefined {
+  const parts = setComponents(set, menu).map(({ item, qty }) => {
+    let menuId = item.id;
+    let name = plainName(item.name);
+    if (temp) {
+      const own = parseMenuName(name);
+      if (own.temp && own.temp !== temp) {
+        const sibling = menu.find((x) => {
+          const other = parseMenuName(plainName(x.name));
+          return other.temp === temp && other.base === own.base;
+        });
+        if (sibling) menuId = sibling.id;
+        name = composeMenuName(own.base, temp);
+      } else if (!own.temp && item.chooseTemp) {
+        name = composeMenuName(name, temp);
+      }
+    }
+    return { menuId, name, qty };
+  });
+  return parts.length > 0 ? parts : undefined;
+}
+
+export interface SingleCount {
+  key: string;
+  name: string;
+  qty: number; // 単品で売れた数 ＋ セットの中で出た数
+  fromSet: number; // うちセットの中で出た数
+}
+
+// 単品ごとの数。セットは中身の単品として数える（金額はセットの売上に含まれるので数えない）。
+export function countSingles(items: CafeReportItem[]): SingleCount[] {
+  const map = new Map<string, SingleCount>();
+  const add = (menuId: string, name: string, qty: number, inSet: boolean) => {
+    const key = `${menuId}|${parseMenuName(name).temp ?? ""}`;
+    const cur = map.get(key) ?? { key, name, qty: 0, fromSet: 0 };
+    cur.qty += qty;
+    if (inSet) cur.fromSet += qty;
+    map.set(key, cur);
+  };
+  for (const i of items) {
+    if (i.parts?.length) for (const part of i.parts) add(part.menuId, part.name, part.qty * i.qty, true);
+    else add(i.menuId, i.name, i.qty, false);
+  }
+  return [...map.values()].sort((a, b) => b.qty - a.qty);
+}
+
+export const hasSetParts = (items: CafeReportItem[]): boolean =>
+  items.some((i) => i.parts?.length);

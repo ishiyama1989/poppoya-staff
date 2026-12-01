@@ -1997,3 +1997,8 @@ select.manage-category { width: 100%; font-size: 12px; padding: 4px 6px; margin-
 .temp-both .temp-badge { padding: 3px 5px; font-size: 9px; }
 label.manage-check { display: flex; flex-direction: row; align-items: center; gap: 5px; margin: 6px 0 0; font-size: 11.5px; font-weight: 600; color: var(--text); cursor: pointer; }
 label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
+
+/* ===== セットメニューの中身 ===== */
+.reg-line-parts { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.set-chips { margin-bottom: 6px; }
+.set-chips .pick { font-size: 12.5px; }
