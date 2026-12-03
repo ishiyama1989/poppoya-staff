@@ -540,7 +540,10 @@ create table cafe_sales (
   total integer not null default 0,
   payment text not null default 'cash', -- 'cash' | 'qr' | 'card' | 'other'
   received integer, -- 現金の預かり金額
-  voided_at timestamptz -- 取り消した日時
+  voided_at timestamptz, -- 取り消した日時
+  order_no integer, -- その日の注文番号（注文票）
+  prepared jsonb not null default '[]', -- 明細ごとの「作った」数
+  served_at timestamptz -- お客様に渡した日時
 );
 create index cafe_sales_org_date on cafe_sales (org_id, date);
 

@@ -8,6 +8,7 @@ import { ROLE_LABEL, type User } from "./types";
 import {
   countAwaitingAdmin,
   flushCafeSales,
+  openOrderCount,
   unsentCafeSalesCount,
   pendingCafeOrdersCount,
   pendingEventApprovalsForUser,
@@ -81,6 +82,7 @@ export default function App({
     };
   }, [isCafeManager]);
   const unsentSales = isCafeManager ? unsentCafeSalesCount() : 0;
+  const openOrders = isCafeManager ? openOrderCount() : 0;
   const pendingCount = isOwner ? 0 : pendingRequestsForUser(user.id).length;
   const payCount = isOwner ? 0 : pendingEventApprovalsForUser(user.id).length;
   const taskCount = isOwner ? pendingRequestsSentByUser(user.id) : 0;
@@ -98,7 +100,13 @@ export default function App({
     { key: "calendar", label: "カレンダー", icon: CalendarIcon },
     {
       key: "register",
-      label: `レジ${unsentSales > 0 ? `（未送信${unsentSales}）` : ""}`,
+      label: `レジ${
+        unsentSales > 0 || openOrders > 0
+          ? `（${[openOrders > 0 && `未完成${openOrders}`, unsentSales > 0 && `未送信${unsentSales}`]
+              .filter(Boolean)
+              .join("・")}）`
+          : ""
+      }`,
       icon: Calculator,
       cafeManagerOnly: true,
     },

@@ -494,6 +494,9 @@ const toDbCafeSale = (s: CafeSale) => ({
   payment: s.payment,
   received: s.received ?? null,
   voided_at: s.voidedAt ?? null,
+  order_no: s.orderNo ?? null,
+  prepared: s.prepared ?? [],
+  served_at: s.servedAt ?? null,
 })
 
 const fromDbCafeSale = (s: any): CafeSale => ({
@@ -506,6 +509,9 @@ const fromDbCafeSale = (s: any): CafeSale => ({
   payment: (['cash', 'qr', 'card'].includes(s.payment) ? s.payment : 'other') as CafeSale['payment'],
   received: s.received ?? undefined,
   voidedAt: s.voided_at ? new Date(s.voided_at).toISOString() : undefined,
+  orderNo: s.order_no ?? undefined,
+  prepared: Array.isArray(s.prepared) ? s.prepared : [],
+  servedAt: s.served_at ? new Date(s.served_at).toISOString() : undefined,
 })
 
 // レジの会計1件を保存する。成否を返す（失敗した会計は端末に残して送り直すため）。

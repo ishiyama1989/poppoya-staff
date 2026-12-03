@@ -15,6 +15,7 @@ import {
   getCafeMenuItems,
   getCafeSales,
   moveCafeMenuItem,
+  openOrderCount,
   summarizeSales,
   unsentCafeSalesCount,
   voidCafeSale,
@@ -35,6 +36,7 @@ import {
 import ChoiceModal from "./ChoiceModal";
 import MenuName from "./MenuName";
 import SingleCounts from "./SingleCounts";
+import OrderBoard, { TicketLines } from "./OrderBoard";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
 
@@ -118,6 +120,7 @@ export default function CafeRegister({
   const lock = useRef(false); // 連打で二重に会計しないように
   const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // 種類や HOT / ICE を選んでいる商品
   // ボタンの並び替え中は、商品を押しても注文に入らない
+  const [view, setView] = useState<"pay" | "board">("pay"); // 会計 / 注文ボード
   const [sorting, setSorting] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null); // 動かす商品
   const [sortMessage, setSortMessage] = useState("");
@@ -307,6 +310,20 @@ export default function CafeRegister({
         </p>
       )}
 
+      <div className="reg-views" role="group" aria-label="表示の切り替え">
+        <button type="button" className={view === "pay" ? "on" : ""} aria-pressed={view === "pay"} onClick={() => setView("pay")}>
+          会計
+        </button>
+        <button type="button" className={view === "board" ? "on" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>
+          注文ボード{openOrderCount() > 0 ? `（未完成 ${openOrderCount()}）` : ""}
+        </button>
+      </div>
+
+      {view === "board" ? (
+        <OrderBoard date={today} onChange={refresh} />
+      ) : (
+        <>
+
       {choosing && (
         <ChoiceModal
           item={choosing}
@@ -401,6 +418,17 @@ export default function CafeRegister({
               {done.payment === "cash" && (
                 <div className="reg-done-change">
                   お釣り {yen((done.received ?? 0) - done.total)}
+                </div>
+              )}
+              {done.orderNo && (
+                <div className="ticket done-ticket">
+                  <div className="ticket-head">
+                    <span className="ticket-no">注文票 No.{done.orderNo}</span>
+                  </div>
+                  <TicketLines sale={done} />
+                  <button className="ghost full" onClick={() => setView("board")}>
+                    注文ボードを開く
+                  </button>
                 </div>
               )}
             </div>
@@ -577,7 +605,10 @@ export default function CafeRegister({
         ) : (
           daySales.map((s) => (
             <div key={s.id} className={`reg-history ${s.voidedAt ? "voided" : ""}`}>
-              <span className="muted">{timeLabel(s.soldAt)}</span>
+              <span className="muted">
+                {s.orderNo ? `No.${s.orderNo}　` : ""}
+                {timeLabel(s.soldAt)}
+              </span>
               <span className="reg-history-items">{itemsLabel(s)}</span>
               <span className="muted">{CAFE_PAYMENT_LABEL[s.payment]}</span>
               <span className="reg-history-total">{yen(s.total)}</span>
@@ -603,6 +634,8 @@ export default function CafeRegister({
           表示できるのは直近2か月の会計です。月ごとの売上と利益は「カフェ日報」で確認できます。
         </p>
       </div>
+        </>
+      )}
     </div>
   );
 }

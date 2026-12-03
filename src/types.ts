@@ -374,6 +374,10 @@ export interface CafeSale {
   payment: CafePayment;
   received?: number; // 現金のときの預かり金額
   voidedAt?: string; // 取り消した日時
+  // 注文票：作り終えたかどうかの管理
+  orderNo?: number; // その日の注文番号（機能の追加前の会計にはない）
+  prepared?: number[]; // 明細ごとの「作った」数（items と同じ並び）
+  servedAt?: string; // お客様に渡した日時
 }
 
 // LOCOMO CAFEの日報（1日1件。オーナー・カフェ管理人だけが見られる）
