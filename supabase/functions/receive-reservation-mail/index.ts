@@ -1,3 +1,5 @@
+// 【旧方式・現在は使用しません】予約メール連携は api/reservation-sync.ts（Vercel API方式）に置き換えました。
+// この関数は本番に配備されていない古い試作です。
 // Supabase Edge Function: ねっぱん！の予約通知メールを受け取り、reservationsテーブルに反映する
 //
 // 使い方:

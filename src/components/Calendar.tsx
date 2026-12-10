@@ -8,6 +8,7 @@ import {
   PAYMENT_METHOD_LABEL,
   REQUEST_STATUS_LABEL,
   RESERVATION_SOURCE_LABEL,
+  UNCONFIRMED_LABEL,
   MANUAL_RESERVATION_SOURCES,
   ROOM_TYPES,
   GUEST_COUNT_OPTIONS,
@@ -172,7 +173,7 @@ function buildShiftSlots(
   reservations: Reservation[],
   templates: ShiftTemplate[]
 ): ShiftSlot[] {
-  const starting = reservations.filter((r) => r.checkinDate === date);
+  const starting = reservations.filter((r) => r.status === "confirmed" && r.checkinDate === date);
   const stays =
     starting.length > 0
       ? starting.map((r) => ({ checkin: r.checkinDate, checkout: r.checkoutDate }))
@@ -964,6 +965,13 @@ function DayPanel({
                     {r.planId && (
                       <span className="tag muted">{reservationPlanNameById(r.planId)}</span>
                     )}
+                    <span
+                      className={`tag ${r.mailManaged ? "auto" : "manual"}`}
+                      title={r.mailManaged ? "予約メールから自動登録" : "手入力で登録"}
+                    >
+                      {r.mailManaged ? "📧自動" : "✋手動"}
+                    </span>
+                    {r.needsReview && <span className="tag warn">要確認</span>}
                   </div>
                   <div className="reservation-meta">
                     {r.checkinDate.slice(5).replace("-", "/")}〜
@@ -975,17 +983,27 @@ function DayPanel({
                   </div>
                   {r.address && <div className="reservation-meta">📍 {r.address}</div>}
                   {r.note && <div className="event-note">{r.note}</div>}
+                  {r.mailNote && <div className="event-note">📧 {r.mailNote}</div>}
                   {me.role === "owner" && (
                     <div className="reservation-meta">
                       💴{" "}
                       {r.paymentMethod
                         ? `${PAYMENT_METHOD_LABEL[r.paymentMethod]}${
                             r.paymentMethod === "onsite"
-                              ? `・${(r.paymentAmount ?? 0).toLocaleString()}円`
+                              ? r.unconfirmed?.includes("paymentAmount")
+                                ? "・金額未確認"
+                                : `・${(r.paymentAmount ?? 0).toLocaleString()}円`
                               : ""
                           }`
-                        : "決済方法未設定"}
+                        : r.unconfirmed?.includes("paymentMethod")
+                          ? "決済方法 未確認"
+                          : "決済方法未設定"}
+                      {r.totalAmount != null &&
+                        `（メール記載の合計 ${r.totalAmount.toLocaleString()}円）`}
                     </div>
+                  )}
+                  {me.role === "owner" && r.needsReview && r.reviewReason && (
+                    <div className="reservation-meta review-reason">⚠ {r.reviewReason}</div>
                   )}
                   {me.role === "owner" && (
                     <div className="event-actions">
@@ -1527,7 +1545,15 @@ function guestSummary(r: Reservation): string {
   if (r.adults) parts.push(`大人${r.adults}`);
   if (r.children) parts.push(`就学児${r.children}`);
   if (r.infants) parts.push(`幼児${r.infants}`);
-  parts.push(r.pastStayCount > 0 ? `過去${r.pastStayCount}回宿泊` : "初めてのご宿泊");
+  // メール連携で内訳が未確認の子供は、合計だけ表示する
+  if (r.childrenTotal && !r.children && !r.infants) parts.push(`子供${r.childrenTotal}（内訳未確認）`);
+  parts.push(
+    r.unconfirmed?.includes("pastStayCount")
+      ? "宿泊回数 未確認"
+      : r.pastStayCount > 0
+        ? `過去${r.pastStayCount}回宿泊`
+        : "初めてのご宿泊"
+  );
   return parts.length > 0 ? parts.join("・") : "人数未設定";
 }
 
@@ -1547,6 +1573,8 @@ function ReservationForm({
   const reservationPlans = getReservationPlans();
   // 手入力しやすいよう文字列のまま保持し、保存時にだけ数値へ変換する
   const [amountStr, setAmountStr] = useState(String(value.paymentAmount ?? 0));
+  // メール連携で未確認になっている項目のうち、「確認済み」にチェックしたもの
+  const [confirmed, setConfirmed] = useState<string[]>([]);
 
   function set<K extends keyof Reservation>(key: K, val: Reservation[K]) {
     setDraft((d) => ({ ...d, [key]: val }));
@@ -1573,14 +1601,50 @@ function ReservationForm({
       return alert("チェックアウト日はチェックイン日より後にしてください");
 
     const guestName = draft.guestName.trim();
-    const paymentAmount =
-      draft.paymentMethod === "onsite" ? Math.max(0, Number(amountStr) || 0) : 0;
-    const base = { ...draft, guestName, paymentAmount };
-    // 選択した部屋ごとに1件ずつ予約を作る。元の部屋はIDを維持し、追加分は新規発行する
+    // 決済方法が未確認（未選択）のままなら、金額も未確認のまま（0円と決めつけない）
+    const paymentAmount = !draft.paymentMethod
+      ? draft.paymentAmount
+      : draft.paymentMethod === "onsite"
+        ? Math.max(0, Number(amountStr) || 0)
+        : 0;
+    // メール連携の「未確認」項目は、値を入力した・確認済みにチェックした項目から外す
+    let unconfirmed = draft.unconfirmed;
+    if (unconfirmed) {
+      const done = new Set(confirmed);
+      if (draft.pastStayCount !== value.pastStayCount) done.add("pastStayCount");
+      if (draft.address.trim()) done.add("address");
+      if (draft.paymentMethod && draft.paymentMethod !== value.paymentMethod) done.add("paymentMethod");
+      if (paymentAmount !== value.paymentAmount && draft.paymentMethod) done.add("paymentAmount");
+      if (draft.planId !== value.planId) done.add("plan");
+      if (draft.checkinTime !== value.checkinTime) done.add("checkinTime");
+      if (draft.children !== value.children || draft.infants !== value.infants) done.add("childrenBreakdown");
+      unconfirmed = unconfirmed.filter((k) => !done.has(k));
+    }
+    // 子供の内訳を入力したら、未確認だった合計は不要になる
+    const childrenTotal = draft.children + draft.infants > 0 ? undefined : draft.childrenTotal;
+    const base: Reservation = { ...draft, guestName, paymentAmount, unconfirmed, childrenTotal };
+    // 選択した部屋ごとに1件ずつ予約を作る。元の部屋はIDを維持し、追加分は新規発行する。
+    // 追加分は手入力の新しい予約なので、メール連携の情報（予約番号など）は引き継がない。
     const candidates: Reservation[] = selectedRooms.map((room) => {
       if (room === base.roomType) return base;
       const key = `manual:${uid()}`;
-      return { ...base, id: key, neppanBookingId: key, roomType: room };
+      return {
+        ...base,
+        id: key,
+        neppanBookingId: key,
+        roomType: room,
+        mailManaged: undefined,
+        extSite: undefined,
+        extBookingNo: undefined,
+        planName: undefined,
+        totalAmount: undefined,
+        mailNote: undefined,
+        mailSentAt: undefined,
+        needsReview: undefined,
+        reviewReason: undefined,
+        unconfirmed: undefined,
+        childrenTotal: undefined,
+      };
     });
 
     // 1室につき1日1組までなので、期間が重なる予約があれば登録させない
@@ -1600,6 +1664,53 @@ function ReservationForm({
 
   return (
     <div className="event-form">
+      {value.extSite && (
+        <div className="mail-info">
+          <div>
+            <strong>📧 予約メール連携</strong>
+            {value.needsReview && <span className="tag warn">要確認</span>}
+          </div>
+          <div className="small">
+            {value.extSite} ／ 予約番号 {value.extBookingNo}
+            {value.guestKana ? ` ／ ${value.guestKana}` : ""}
+          </div>
+          {value.planName && <div className="small">プラン原文: {value.planName}</div>}
+          {value.totalAmount != null && (
+            <div className="small">
+              メール記載の合計金額: {value.totalAmount.toLocaleString()}円（現地支払額とは限りません）
+            </div>
+          )}
+          {value.reviewReason && <div className="small review-reason">⚠ {value.reviewReason}</div>}
+          {value.needsReview && (
+            <label className="check-line">
+              <input
+                type="checkbox"
+                checked={!draft.needsReview}
+                onChange={(e) => set("needsReview", !e.target.checked)}
+              />
+              確認しました（要確認を外す）
+            </label>
+          )}
+          {(value.unconfirmed ?? []).length > 0 && (
+            <div className="small">
+              <div>メールに記載がなく、未確認の項目（確認できたらチェック）:</div>
+              {(value.unconfirmed ?? []).map((k) => (
+                <label key={k} className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={confirmed.includes(k)}
+                    onChange={(e) =>
+                      setConfirmed((c) => (e.target.checked ? [...c, k] : c.filter((x) => x !== k)))
+                    }
+                  />
+                  {UNCONFIRMED_LABEL[k] ?? k}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <label>
         部屋（複数選択可）
         <div className="shape-toggle">
@@ -1619,8 +1730,8 @@ function ReservationForm({
       <label>
         予約元
         <select value={draft.source} onChange={(e) => set("source", e.target.value)}>
-          {MANUAL_RESERVATION_SOURCES.map((s) => (
-            <option key={s} value={s}>{RESERVATION_SOURCE_LABEL[s]}</option>
+          {[...MANUAL_RESERVATION_SOURCES, ...(MANUAL_RESERVATION_SOURCES.includes(draft.source as never) ? [] : [draft.source])].map((s) => (
+            <option key={s} value={s}>{RESERVATION_SOURCE_LABEL[s] ?? s}</option>
           ))}
         </select>
       </label>

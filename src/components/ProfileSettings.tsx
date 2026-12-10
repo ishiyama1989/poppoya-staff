@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import MailSyncSettings from "./MailSyncSettings";
 import type {
   NotificationRecipientMode,
   NotificationSchedule,
@@ -199,6 +200,7 @@ export default function ProfileSettings({
 
       {me.role === "owner" && <ShiftTemplateSettings />}
       {me.role === "owner" && <ReservationPlanSettings />}
+      {me.role === "owner" && <MailSyncSettings />}
       {me.role === "owner" && <NotificationScheduleSettings />}
 
       <div className="settings-card">
