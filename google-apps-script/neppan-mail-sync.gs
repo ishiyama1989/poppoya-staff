@@ -85,6 +85,8 @@ function syncNow_(config) {
       } catch (e) {
         failures++;
         lastError = String(e).slice(0, 150);
+        // 原因調査用（メールの番号とエラーだけ。本文などの個人情報は出さない）
+        Logger.log('失敗: メールID ' + pending[i] + ' / ' + lastError);
       }
     }
   } catch (e) {
@@ -178,12 +180,27 @@ function decodePart_(part) {
       if (m) charset = m[1];
     }
   }
-  var bytes = Utilities.base64DecodeWebSafe(part.body.data);
+  var bytes = base64UrlToBytes_(part.body.data);
   try {
     return Utilities.newBlob(bytes).getDataAsString(charset);
   } catch (e) {
     return Utilities.newBlob(bytes).getDataAsString('UTF-8');
   }
+}
+
+/**
+ * Gmail の Base64URL を、形式をそろえてからバイト列にする。
+ * （改行や末尾の「=」の有無などが違っても変換できるようにする。Utilities.base64DecodeWebSafe は
+ *   形式が少し違うと「文字列をデコードできませんでした」で失敗するため）
+ */
+function base64UrlToBytes_(data) {
+  if (Array.isArray(data)) return data; // Gmailがバイトの配列で返す場合は、そのまま使う
+  var s = String(data)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .replace(/[^A-Za-z0-9+\/]/g, ''); // 改行・空白・「=」などを除く
+  while (s.length % 4 !== 0) s += '=';
+  return Utilities.base64Decode(s);
 }
 
 /** 予約連携APIへ送る（失敗時は例外）。戻り値はJSON */
