@@ -13,8 +13,18 @@ import {
 } from "../store";
 import { sendPushToUsers } from "../lib/push";
 import MapLinks from "./MapLinks";
+import { StaffCancelNotices } from "./CancelNoticeList";
+import type { CancelNotice } from "../lib/cancelNotices";
 
-export default function Requests({ me }: { me: User }) {
+export default function Requests({
+  me,
+  cancelNotices = [],
+  onNoticesChanged = () => {},
+}: {
+  me: User;
+  cancelNotices?: CancelNotice[];
+  onNoticesChanged?: () => void;
+}) {
   const [version, setVersion] = useState(0);
   void version;
 
@@ -36,6 +46,8 @@ export default function Requests({ me }: { me: User }) {
           管理者からの依頼です。承認するとカレンダーに予定として登録されます。
         </p>
       </div>
+
+      <StaffCancelNotices notices={cancelNotices.filter((n) => n.userId === me.id)} onChanged={onNoticesChanged} />
 
       <h3 className="req-section-title">承認待ち（{pending.length}件）</h3>
       {pending.length === 0 ? (

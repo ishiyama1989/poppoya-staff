@@ -7,6 +7,7 @@ import { ingestMessage, type MailMessage } from "../_lib/ingest.js";
 import { parseMail } from "../_lib/parse.js";
 import { classifyPlan, mapPayment, mapRoom, mapSource } from "../_lib/decide.js";
 import { FakeDb } from "./fakeDb.js";
+import { notifyCancellation, planNotices, runDaily } from "../_lib/cancelNotice.js";
 
 const FROM = "ねっぱん！ <auto-mail-sender@neppan.net>";
 
@@ -480,4 +481,122 @@ test("同じ部屋・期間に別のメール予約があれば、登録した�
   await ingestMessage(db, msg({ no: "OV2" }));
   const second = [...db.reservations.values()].find((r) => r.ext_booking_no === "OV2")!;
   assert.equal(second.needs_review, true);
+});
+
+// ============ キャンセル時の通知 ============
+const NOW = Date.parse("2026-12-20T10:00:00+09:00");
+const STAY = { checkin: "2027年01月20日（水）16時00分", checkout: "2027年01月21日（木）" };
+const cancelMail = () => mail({ type: "キャンセル", no: "CXL001", ...STAY });
+
+async function bookedDb() {
+  const db = new FakeDb();
+  await ingestMessage(db, { id: "n1", from: FROM, ...mail({ no: "CXL001", ...STAY }) });
+  return db;
+}
+const cleaning = (assignees: string[], date = "2027-01-21") => ({
+  id: `e-${date}`,
+  date,
+  title: "清掃",
+  start_time: "10:00",
+  end_time: "12:00",
+  assignee_ids: assignees,
+});
+
+test("キャンセルで、その日のシフトに入っているスタッフと管理者へ通知し、シフトは変更しない", async () => {
+  const db = await bookedDb();
+  db.events = [cleaning(["staff-a", "staff-b"]), cleaning(["staff-a"], "2027-02-01")]; // 2件目は別の日
+  const before = JSON.stringify(db.events);
+  const r = await ingestMessage(db, { id: "n2", from: FROM, ...cancelMail() });
+  assert.equal(r.result, "cancelled");
+  assert.deepEqual(db.notices.map((n) => n.user_id).sort(), ["staff-a", "staff-b"]);
+  const toStaff = db.pushes.filter((p) => p.title === "シフトがなくなりました");
+  assert.equal(toStaff.length, 2);
+  assert.match(toStaff[0].body, /1\/21 清掃（10:00〜12:00）/);
+  const toOwner = db.pushes.find((p) => p.title === "予約がキャンセルされました");
+  assert.deepEqual(toOwner?.to, ["owner-1"]);
+  assert.match(toOwner!.body, /シフト2件・2名/);
+  assert.equal(JSON.stringify(db.events), before, "シフト（予定）は変更しない");
+});
+
+test("影響するシフトがなくても、管理者にはキャンセルを通知する", async () => {
+  const db = await bookedDb();
+  await ingestMessage(db, { id: "n2", from: FROM, ...cancelMail() });
+  assert.equal(db.notices.length, 0);
+  assert.equal(db.pushes.length, 1);
+  assert.match(db.pushes[0].body, /シフトへの影響はありません/);
+});
+
+test("同じ日・同じ業務が別の有効な予約でも必要なら、スタッフには通知しない", async () => {
+  const db = await bookedDb();
+  db.addManual({ checkin_date: "2027-01-20", checkout_date: "2027-01-21" }); // 同じ日程の別予約
+  db.events = [cleaning(["staff-a"])];
+  await ingestMessage(db, { id: "n2", from: FROM, ...cancelMail() });
+  assert.equal(db.notices.length, 0);
+});
+
+test("依頼中（承認待ち）のスタッフにも通知する", async () => {
+  const db = await bookedDb();
+  db.requests = [{ id: "rq1", date: "2027-01-21", title: "清掃", start_time: "10:00", end_time: "12:00", to_user_id: "staff-b" }];
+  await ingestMessage(db, { id: "n2", from: FROM, ...cancelMail() });
+  assert.deepEqual(db.notices.map((n) => n.user_id), ["staff-b"]);
+});
+
+test("通知に失敗しても取り込みは成功し、毎日の処理が取りこぼしを通知する。二重には通知しない", async () => {
+  const db = await bookedDb();
+  const id = [...db.reservations.keys()][0];
+  db.events = [cleaning(["staff-a"])];
+  db.failNotify = true;
+  const r = await ingestMessage(db, { id: "n2", from: FROM, ...cancelMail() });
+  assert.equal(r.result, "cancelled", "通知の失敗で取り込みを失敗にしない");
+  assert.equal(db.pushes.length, 0);
+  db.failNotify = false;
+  const d = await runDaily(db, NOW);
+  assert.equal(d.swept, 1);
+  assert.equal(db.notices.length, 1);
+  const sent = db.pushes.length;
+  assert.equal((await notifyCancellation(db, id, NOW)).skipped, "通知済みです");
+  await runDaily(db, NOW);
+  assert.equal(db.pushes.length, sent, "再実行しても増えない");
+});
+
+test("ドライラン・過去の予約では通知しない", async () => {
+  const dry = new FakeDb();
+  dry.settings.mode = "dryrun";
+  await ingestMessage(dry, { id: "d1", from: FROM, ...mail({ no: "DRY001", ...STAY }) });
+  await ingestMessage(dry, { id: "d2", from: FROM, ...cancelMail() });
+  assert.equal(dry.pushes.length, 0);
+
+  const past = new FakeDb();
+  const row = past.addManual({ status: "cancelled", checkin_date: "2026-01-10", checkout_date: "2026-01-11" });
+  assert.equal((await notifyCancellation(past, String(row.id), NOW)).skipped, "過去の予約です");
+});
+
+test("前日になっても承認がなければ管理者へ再通知（1回だけ）。承認済みは対象外", async () => {
+  const db = new FakeDb();
+  const base = { reservation_id: "r", start_time: "10:00", end_time: "12:00", shift_title: "清掃" };
+  db.notices = [
+    { id: "a", user_id: "staff-a", shift_date: "2026-12-21", acked_at: null, admin_reminded_at: null, ...base },
+    { id: "b", user_id: "staff-b", shift_date: "2026-12-21", acked_at: "2026-12-20T09:00:00Z", admin_reminded_at: null, ...base },
+    { id: "c", user_id: "staff-b", shift_date: "2026-12-25", acked_at: null, admin_reminded_at: null, ...base }, // まだ先
+  ];
+  const r = await runDaily(db, NOW); // 12/20 のうちに「明日（12/21）」を確認
+  assert.equal(r.reminded, 1);
+  assert.equal(db.pushes.length, 1);
+  assert.deepEqual(db.pushes[0].to, ["owner-1"]);
+  assert.match(db.pushes[0].body, /12\/21 清掃：山田さんがまだ承認していません/);
+  assert.equal((await runDaily(db, NOW)).reminded, 0, "同じ通知で何度も再通知しない");
+});
+
+test("planNotices: 連泊の朝食など、複数日のシフトを展開して該当者を求める", () => {
+  const tpl = [{ name: "朝食対応", timings: ["every_morning"], start_time: "07:00", end_time: "09:00" }];
+  const evs = ["2027-01-21", "2027-01-22", "2027-01-23"].map((date, i) => ({
+    id: `e${i}`,
+    date,
+    title: "朝食対応",
+    start_time: "07:00",
+    end_time: "09:00",
+    assignee_ids: ["staff-a"],
+  }));
+  const r = planNotices({ id: "x", checkin_date: "2027-01-20", checkout_date: "2027-01-22" }, [], tpl, evs, [], "2026-12-20");
+  assert.deepEqual(r.map((c) => c.date), ["2027-01-21", "2027-01-22"]); // 23日は対象外
 });

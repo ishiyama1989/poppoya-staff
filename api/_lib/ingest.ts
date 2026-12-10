@@ -47,6 +47,8 @@ export interface Db {
   /** 更新。guard が指定されていて現在の mail_sent_at と違えば（別の処理が先に更新した）false */
   updateReservation(id: string, patch: Record<string, unknown>, guard: { mailSentAt: string | null }): Promise<boolean>;
   addHistory(reservationId: string, kind: string, summary: string, gmailId: string): Promise<void>;
+  /** キャンセルを反映した直後に呼ぶ（スタッフ・管理者への通知）。失敗しても取り込みは成功扱い */
+  afterCancel?(reservationId: string): Promise<void>;
 }
 
 export interface MailMessage {
@@ -229,6 +231,13 @@ async function apply(
       const ok = await db.updateReservation(d.id, d.patch, { mailSentAt: cur.mail_sent_at });
       if (!ok) return null;
       await db.addHistory(d.id, d.type === "cancel" ? "cancelled" : "review", d.history, gmailId);
+      if (d.type === "cancel") {
+        try {
+          await db.afterCancel?.(d.id);
+        } catch {
+          /* 通知に失敗しても取り込みは成功。毎日の定期処理が取りこぼしを通知する */
+        }
+      }
       return { reservationId: d.id };
     }
     case "noop":

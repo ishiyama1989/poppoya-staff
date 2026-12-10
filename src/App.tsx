@@ -27,6 +27,7 @@ import ProfileSettings from "./components/ProfileSettings";
 import CafeOrders from "./components/CafeOrders";
 import CafeReports from "./components/CafeReports";
 import CafeRegister from "./components/CafeRegister";
+import { useCancelNotices } from "./lib/cancelNotices";
 
 type Tab =
   | "calendar"
@@ -83,9 +84,12 @@ export default function App({
   }, [isCafeManager]);
   const unsentSales = isCafeManager ? unsentCafeSalesCount() : 0;
   const openOrders = isCafeManager ? openOrderCount() : 0;
-  const pendingCount = isOwner ? 0 : pendingRequestsForUser(user.id).length;
+  // 予約キャンセルで「シフトがなくなりました」の通知（スタッフは承認待ち、管理者は未承認の人数をバッジに出す）
+  const { notices: cancelNotices, reload: reloadNotices } = useCancelNotices(true);
+  const unackedNotices = cancelNotices.filter((n) => !n.ackedAt).length;
+  const pendingCount = isOwner ? 0 : pendingRequestsForUser(user.id).length + unackedNotices;
   const payCount = isOwner ? 0 : pendingEventApprovalsForUser(user.id).length;
-  const taskCount = isOwner ? pendingRequestsSentByUser(user.id) : 0;
+  const taskCount = isOwner ? pendingRequestsSentByUser(user.id) + unackedNotices : 0;
   const awaitingCount = isOwner ? countAwaitingAdmin() : 0;
   const cafeOrderCount = isOwner ? pendingCafeOrdersCount() : 0;
   const tabs: {
@@ -197,7 +201,7 @@ export default function App({
           />
         )}
         {tab === "availability" && !isOwner && <AvailabilityView me={user} />}
-        {tab === "requests" && !isOwner && <Requests me={user} />}
+        {tab === "requests" && !isOwner && <Requests me={user} cancelNotices={cancelNotices} onNoticesChanged={reloadNotices} />}
         {tab === "mypay" && !isOwner && <MyPay me={user} />}
         {tab === "history" && <WorkHistory me={user} />}
         {tab === "settings" && (
@@ -210,7 +214,7 @@ export default function App({
         )}
         {tab === "members" && isOwner && <OwnerMembers />}
         {tab === "payments" && isOwner && <Payments />}
-        {tab === "tasks" && isOwner && <OwnerTasks me={user} />}
+        {tab === "tasks" && isOwner && <OwnerTasks me={user} cancelNotices={cancelNotices} />}
         {tab === "cafeOrders" && (isOwner || isCafeManager) && <CafeOrders me={user} />}
         {tab === "cafeReports" && (isOwner || isCafeManager) && <CafeReports me={user} />}
         {tab === "register" && isCafeManager && <CafeRegister me={user} onSalesChange={() => setFlushTick((t) => t + 1)} />}

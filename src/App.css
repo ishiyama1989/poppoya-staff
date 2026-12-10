@@ -2108,3 +2108,8 @@ button.ticket-line { cursor: pointer; touch-action: manipulation; }
 .mail-rule-add { display: flex; flex-wrap: wrap; gap: 6px; }
 .mail-rule-add input { flex: 1 1 160px; min-width: 0; }
 .mail-rule-add select { flex: 0 1 auto; width: auto; }
+
+/* 予約キャンセルのお知らせ（スタッフの承認待ち・管理者の確認状況） */
+.cancel-notices { margin-bottom: 18px; }
+.cancel-card { border-left: 3px solid var(--danger, #d64545); }
+.cancel-notices.owner { padding: 10px 12px; border: 1px solid var(--border, #ddd); border-radius: 10px; }
