@@ -15,6 +15,8 @@ import {
 } from "../store";
 import { sendPushToUsers } from "../lib/push";
 import MapLinks from "./MapLinks";
+import { OwnerCancelNotices } from "./CancelNoticeList";
+import type { CancelNotice } from "../lib/cancelNotices";
 
 type FilterStatus = RequestStatus | "all";
 
@@ -26,7 +28,7 @@ const FILTER_LABEL: Record<FilterStatus, string> = {
 };
 
 // オーナーがスタッフに「この日シフトに入れませんか？」と依頼を送り、状況を管理する画面
-export default function OwnerTasks({ me }: { me: User }) {
+export default function OwnerTasks({ me, cancelNotices = [] }: { me: User; cancelNotices?: CancelNotice[] }) {
   const [version, setVersion] = useState(0);
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [showForm, setShowForm] = useState(false);
@@ -64,6 +66,9 @@ export default function OwnerTasks({ me }: { me: User }) {
           スタッフに「この日シフトに入れませんか？」と依頼を送れます。承認されるとカレンダーに予定として登録されます。
         </p>
       </div>
+
+      {/* 予約キャンセルで不要になったシフトの、スタッフの承認状況 */}
+      <OwnerCancelNotices notices={cancelNotices} names={userNameById} />
 
       {/* 自分宛に届いている依頼。ここで承認するとカレンダーに予定として入る */}
       {incoming.length > 0 && (

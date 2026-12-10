@@ -1,4 +1,10 @@
 /**
+ * 【旧方式・現在は使用しません】
+ * 予約メール連携は google-apps-script/neppan-mail-sync.gs（Vercel API方式）に置き換えました。
+ * このファイルと supabase/functions/receive-reservation-mail・sync-neppan は、
+ * 本番に配備されていない古い試作です。残してありますが使わないでください。
+ */
+/**
  * ねっぱん！の予約通知メールを Gmail から読み取り、poppoya-staff に登録する。
  * 添付画像はGoogleドライブの文字認識（OCR）で文字に起こして本文に連結する。
  * Googleアカウントがあれば無料で動作し、外部のメール受信サービスは不要。

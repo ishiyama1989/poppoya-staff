@@ -29,3 +29,6 @@ supabase/.temp
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# APIテストの一時ファイル
+.test-build

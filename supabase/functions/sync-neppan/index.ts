@@ -1,3 +1,5 @@
+// 【旧方式・現在は使用しません】予約メール連携は api/reservation-sync.ts（Vercel API方式）に置き換えました。
+// この関数は本番に配備されていない古い試作です。
 // Supabase Edge Function: ねっぱん！のiCal(.ics)フィードを取得し、reservationsテーブルに同期する
 // organizations.neppan_ical_url が設定されている組織すべてを対象にする（マルチテナント対応）。
 // スケジュール実行: Supabaseダッシュボード → Edge Functions → sync-neppan → Schedule で

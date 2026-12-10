@@ -218,7 +218,31 @@ export interface Reservation {
   paymentMethod?: PaymentMethod; // 決済方法（未設定＝過去に登録された予約）
   paymentAmount?: number; // 現地決済の金額（円）。事前決済のときは0
   planId?: string; // 予約プラン（ReservationPlan.id）
+  // ---- 予約メール連携（ねっぱん！）で自動登録された予約の情報。手入力の予約では未設定 ----
+  mailManaged?: boolean; // メール連携で作られた予約か
+  extSite?: string; // 予約サイト（メール上の表記）
+  extBookingNo?: string; // 外部予約番号
+  guestKana?: string; // フリガナ
+  planName?: string; // プラン名の原文
+  totalAmount?: number; // メール記載の合計金額（現地支払額ではない）
+  mailNote?: string; // メール由来の備考（スタッフのメモ note とは別）
+  childrenTotal?: number; // 子供の合計（就学児・幼児の内訳が未確認のとき）
+  unconfirmed?: string[]; // 未確認の項目（UNCONFIRMED_LABEL のキー）
+  needsReview?: boolean; // 要確認
+  reviewReason?: string;
+  mailSentAt?: string; // 最後に反映したメールの送信日時
 }
+
+// メール連携で「未確認」になっている項目の表示名
+export const UNCONFIRMED_LABEL: Record<string, string> = {
+  pastStayCount: "過去の宿泊回数",
+  address: "住所",
+  paymentMethod: "決済方法",
+  paymentAmount: "現地支払額",
+  childrenBreakdown: "子供の内訳（就学児・幼児）",
+  plan: "プラン",
+  checkinTime: "チェックイン時間",
+};
 
 // 予約の決済方法
 export type PaymentMethod = "onsite" | "prepaid";

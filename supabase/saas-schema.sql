@@ -197,6 +197,8 @@ create table reservations (
   unique (org_id, neppan_booking_id)
 );
 
+-- ※ 予約メール連携（ねっぱん！）用の追加列・テーブル・トリガーは supabase/reservation-mail-migration.sql にあります（追加のみ。実行は別途）。
+
 -- 予約プラン（オーナーが設定画面で追加・削除する。名前のみ）
 create table reservation_plans (
   id text primary key,

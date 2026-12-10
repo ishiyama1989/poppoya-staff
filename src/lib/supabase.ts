@@ -317,6 +317,17 @@ const toDbReservation = (r: Reservation) => ({
   payment_method: r.paymentMethod ?? null,
   payment_amount: r.paymentAmount ?? null,
   plan_id: r.planId ?? null,
+  // メール連携の列は、メール連携の予約だけに付ける（手入力の予約には付けず、
+  // DBに列を追加する前でも手入力の保存が動くようにする）
+  ...(r.extSite || r.mailManaged || r.unconfirmed
+    ? {
+        guest_kana: r.guestKana ?? null,
+        children_total: r.childrenTotal ?? null,
+        unconfirmed: r.unconfirmed ?? [],
+        needs_review: r.needsReview ?? false,
+        review_reason: r.reviewReason ?? null,
+      }
+    : {}),
 })
 
 const fromDbReservation = (r: any): Reservation => ({
@@ -338,6 +349,18 @@ const fromDbReservation = (r: any): Reservation => ({
   paymentMethod: r.payment_method ?? undefined,
   paymentAmount: r.payment_amount ?? undefined,
   planId: r.plan_id ?? undefined,
+  mailManaged: r.mail_managed ?? undefined,
+  extSite: r.ext_site ?? undefined,
+  extBookingNo: r.ext_booking_no ?? undefined,
+  guestKana: r.guest_kana ?? undefined,
+  planName: r.plan_name ?? undefined,
+  totalAmount: r.total_amount ?? undefined,
+  mailNote: r.mail_note ?? undefined,
+  childrenTotal: r.children_total ?? undefined,
+  unconfirmed: Array.isArray(r.unconfirmed) ? r.unconfirmed : undefined,
+  needsReview: r.needs_review ?? undefined,
+  reviewReason: r.review_reason ?? undefined,
+  mailSentAt: r.mail_sent_at ?? undefined,
 })
 
 const toDbReservationPlan = (p: ReservationPlan) => ({

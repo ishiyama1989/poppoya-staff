@@ -890,18 +890,16 @@ export function staffNamesOn(date: string): string[] {
   return [...names];
 }
 
-function saveReservations(list: Reservation[]): void {
-  write(KEYS.reservations, list);
-  syncReservations(list);
-}
-
-// 管理者がカレンダーから手入力した予約を保存する（新規・編集どちらも）
+// 管理者がカレンダーから手入力した予約を保存する（新規・編集どちらも）。
+// サーバーへは「変更した1件だけ」を送る。端末に残っている古い予約一覧を丸ごと送ると、
+// メール連携で更新されたキャンセル等を古い内容で上書きしてしまうため。
 export function upsertReservation(reservation: Reservation): void {
   const list = getReservations();
   const idx = list.findIndex((r) => r.id === reservation.id);
   if (idx >= 0) list[idx] = reservation;
   else list.push(reservation);
-  saveReservations(list);
+  write(KEYS.reservations, list);
+  syncReservations([reservation]);
 }
 
 // 手入力の予約に付ける新しいID。予約サイト由来のものと衝突しないよう manual: を付ける
