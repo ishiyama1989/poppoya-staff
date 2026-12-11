@@ -28,6 +28,8 @@ import CafeOrders from "./components/CafeOrders";
 import CafeReports from "./components/CafeReports";
 import CafeRegister from "./components/CafeRegister";
 import { useCancelNotices } from "./lib/cancelNotices";
+import { useMailNotices } from "./lib/mailNotices";
+import MailNoticeBanner from "./components/MailNoticeBanner";
 
 type Tab =
   | "calendar"
@@ -87,6 +89,9 @@ export default function App({
   // 予約キャンセルで「シフトがなくなりました」の通知（スタッフは承認待ち、管理者は未承認の人数をバッジに出す）
   const { notices: cancelNotices, reload: reloadNotices } = useCancelNotices(true);
   const unackedNotices = cancelNotices.filter((n) => !n.ackedAt).length;
+  // 予約メール連携のお知らせ（オーナーだけ）：要確認と、新しい予約。新しい予約が入ったら予約の表示も更新する
+  const { notices: mailNotices, reservationsVersion, reload: reloadMailNotices } = useMailNotices(isOwner);
+  const mailReviewCount = mailNotices.filter((n) => n.result === "review").length;
   const pendingCount = isOwner ? 0 : pendingRequestsForUser(user.id).length + unackedNotices;
   const payCount = isOwner ? 0 : pendingEventApprovalsForUser(user.id).length;
   const taskCount = isOwner ? pendingRequestsSentByUser(user.id) + unackedNotices : 0;
@@ -149,7 +154,7 @@ export default function App({
     },
     { key: "history", label: "稼働履歴", icon: History, ownerOnly: true },
     { key: "members", label: "メンバー管理", icon: Users, ownerOnly: true },
-    { key: "settings", label: "設定", icon: Settings },
+    { key: "settings", label: `設定${mailReviewCount > 0 ? `（${mailReviewCount}）` : ""}`, icon: Settings },
   ];
 
   return (
@@ -192,8 +197,16 @@ export default function App({
       </nav>
 
       <main className="content">
+        {tab === "calendar" && isOwner && (
+          <MailNoticeBanner
+            notices={mailNotices}
+            onOpenSettings={() => setTab("settings")}
+            onChanged={reloadMailNotices}
+          />
+        )}
         {tab === "calendar" && (
           <Calendar
+            key={reservationsVersion}
             me={user}
             onOpenRequests={() => setTab("requests")}
             onOpenMyPay={() => setTab("mypay")}

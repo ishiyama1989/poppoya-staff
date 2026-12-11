@@ -860,6 +860,15 @@ export async function loadOrgData(): Promise<void> {
   put('sns_cafe_sales', cafeSales, fromDbCafeSale)
 }
 
+// 予約だけを読み込み直す。予約メール連携でサーバー側に新しい予約が入ったとき、
+// 開きっぱなしの画面にも反映するために使う（読み込みに失敗したときは今の内容を残す）。
+export async function reloadReservations(): Promise<boolean> {
+  const res = await supabase.from('reservations').select('*')
+  if (res.error || !res.data) return false
+  localStorage.setItem('sns_reservations', JSON.stringify(res.data.map(fromDbReservation)))
+  return true
+}
+
 // ---- Hydration: Supabase → localStorage on app start（旧・単一テナント用。SaaS版では未使用） ----
 
 const SCHEMA_VERSION = '5'
