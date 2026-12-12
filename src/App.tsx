@@ -8,7 +8,6 @@ import { ROLE_LABEL, type User } from "./types";
 import {
   countAwaitingAdmin,
   flushCafeSales,
-  openOrderCount,
   unsentCafeSalesCount,
   pendingCafeOrdersCount,
   pendingEventApprovalsForUser,
@@ -85,7 +84,6 @@ export default function App({
     };
   }, [isCafeManager]);
   const unsentSales = isCafeManager ? unsentCafeSalesCount() : 0;
-  const openOrders = isCafeManager ? openOrderCount() : 0;
   // 予約キャンセルで「シフトがなくなりました」の通知（スタッフは承認待ち、管理者は未承認の人数をバッジに出す）
   const { notices: cancelNotices, reload: reloadNotices } = useCancelNotices(true);
   const unackedNotices = cancelNotices.filter((n) => !n.ackedAt).length;
@@ -109,13 +107,7 @@ export default function App({
     { key: "calendar", label: "カレンダー", icon: CalendarIcon },
     {
       key: "register",
-      label: `レジ${
-        unsentSales > 0 || openOrders > 0
-          ? `（${[openOrders > 0 && `未完成${openOrders}`, unsentSales > 0 && `未送信${unsentSales}`]
-              .filter(Boolean)
-              .join("・")}）`
-          : ""
-      }`,
+      label: `レジ${unsentSales > 0 ? `（未送信${unsentSales}）` : ""}`,
       icon: Calculator,
       cafeManagerOnly: true,
     },

@@ -39,7 +39,7 @@ export default function MailNoticeBanner({
         <div className="mail-notice warn">
           <div className="mail-notice-head">
             <strong>⚠ 予約メールの確認が必要です（{reviews.length}件）</strong>
-            <button className="primary" onClick={onOpenSettings}>
+            <button className="primary mail-notice-btn" onClick={onOpenSettings}>
               確認する
             </button>
           </div>
@@ -61,8 +61,8 @@ export default function MailNoticeBanner({
         <div className="mail-notice info">
           <div className="mail-notice-head">
             <strong>🆕 新しい予約が入りました（{created.length}件）</strong>
-            <button disabled={busy} onClick={() => confirm(created.map((n) => n.id))}>
-              確認した
+            <button className="primary mail-notice-btn" disabled={busy} onClick={() => confirm(created.map((n) => n.id))}>
+              ✓ 確認した
             </button>
           </div>
           <ul>

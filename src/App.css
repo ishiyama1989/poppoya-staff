@@ -2063,33 +2063,37 @@ label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
   cursor: pointer; touch-action: manipulation;
 }
 .reg-views button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
-.make-list { background: var(--primary-light); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 12px; }
-.make-items { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; font-size: 16px; line-height: 1.8; }
-.make-item strong { font-size: 18px; }
-.ticket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-items: start; }
-.ticket { background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; }
-.ticket.served { opacity: 0.6; }
-.ticket-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-.ticket-no { font-size: 24px; font-weight: 800; }
-.ticket-state { margin-left: auto; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-button.ticket-line, div.ticket-line {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 0; margin: 0;
-  background: none; border: none; border-top: 1px solid var(--line); border-radius: 0;
-  font-family: inherit; font-size: 15px; font-weight: 600; text-align: left; color: var(--text); box-shadow: none;
+/* 注文履歴 */
+.order-list { display: flex; flex-direction: column; gap: 10px; }
+.order-card { background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 12px; }
+.order-card.voided { opacity: 0.55; }
+.order-card.voided .order-lines, .order-card.voided .order-total { text-decoration: line-through; }
+.order-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.order-no { font-size: 20px; font-weight: 800; }
+.order-pay { font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.order-total { margin-left: auto; font-size: 20px; font-weight: 800; }
+.order-lines { margin: 8px 0; font-size: 15px; font-weight: 600; line-height: 1.7; }
+.order-qty { font-weight: 800; }
+.order-parts { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.order-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* 会計：広い画面では注文欄を画面に追従させ、狭い画面では会計バーを画面の下に固定する */
+.reg-order { position: sticky; top: 8px; }
+.reg-paybar { display: none; }
+@media (max-width: 720px) {
+  .reg-order { position: static; }
+  .reg-has-bar { padding-bottom: 96px; }
+  .reg-paybar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: #fff; border-top: 2px solid var(--primary); box-shadow: 0 -4px 14px rgba(0,0,0,0.12);
+  }
+  .reg-paybar-info { display: flex; flex-direction: column; line-height: 1.2; }
+  .reg-paybar-info strong { font-size: 26px; font-weight: 800; }
+  .reg-paybar-error { order: 3; flex-basis: 100%; }
+  .reg-paybar .primary { margin-left: auto; height: 54px; min-width: 150px; font-size: 18px; }
 }
-button.ticket-line { cursor: pointer; touch-action: manipulation; }
-.ticket-line.ok .ticket-name { text-decoration: line-through; color: var(--muted); }
-.ticket-check {
-  flex: none; width: 28px; height: 28px; border: 2px solid var(--line); border-radius: 7px;
-  display: grid; place-items: center; font-size: 11px; font-weight: 800;
-}
-.ticket-line.ok .ticket-check { background: rgba(26,159,107,0.15); border-color: #1a9f6b; color: #0f6b42; font-size: 15px; }
-.ticket-name { flex: 1; min-width: 0; word-break: break-all; }
-.ticket-qty { font-weight: 800; }
-.ticket-parts { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
-.ticket .primary.full, .ticket .ghost.full { margin-top: 8px; }
-.done-ticket { margin-top: 10px; color: var(--text); }
-.done-ticket .ticket-no { font-size: 20px; }
 
 /* 予約メール連携（管理画面） */
 .mail-sync-block {
@@ -2123,3 +2127,9 @@ button.ticket-line { cursor: pointer; touch-action: manipulation; }
 .mail-notice ul { margin: 8px 0 0; padding-left: 18px; }
 .mail-notice li { margin-bottom: 6px; }
 .mail-notice p { margin: 6px 0 0; }
+/* お知らせの「確認する」「確認した」ボタンは、押しやすい大きさにする */
+.mail-notice-btn { font-size: 16px; font-weight: 700; padding: 12px 24px; min-height: 48px; min-width: 140px; }
+@media (max-width: 600px) {
+  .mail-notice-head { flex-direction: column; align-items: stretch; }
+  .mail-notice-btn { width: 100%; }
+}

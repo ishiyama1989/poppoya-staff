@@ -37,8 +37,7 @@ import {
   MANUAL_RESERVATION_SOURCES,
   DEFAULT_SHIFT_TEMPLATES,
 } from "./types";
-import { addDays, todayStr } from "./lib/date";
-import { ticketMade } from "./lib/orders";
+import { addDays } from "./lib/date";
 import { pinToAuthPassword } from "./lib/auth";
 import {
   supabase,
@@ -1244,34 +1243,6 @@ export function addCafeSale(input: {
   };
   queueCafeSale(sale);
   return sale;
-}
-
-// ---- 注文票（作り終えたか・渡したか） ----
-// その日の注文票。注文番号がない会計（この機能の追加前のもの）は含めない
-export function ticketsOn(date: string): CafeSale[] {
-  return getCafeSales()
-    .filter((s) => s.date === date && !s.voidedAt && s.orderNo !== undefined)
-    .sort((a, b) => a.orderNo! - b.orderNo!);
-}
-
-// 今日の、まだ作り終えていない注文の数（タブの表示用）
-export function openOrderCount(): number {
-  return ticketsOn(todayStr()).filter((s) => !ticketMade(s)).length;
-}
-
-// 明細 n の「作った」数を変える
-export function setMade(id: string, n: number, count: number): void {
-  const sale = getCafeSales().find((s) => s.id === id);
-  if (!sale || sale.voidedAt || !sale.items[n]) return;
-  const prepared = sale.items.map((i, k) => Math.min(i.qty, Math.max(0, sale.prepared?.[k] ?? 0)));
-  prepared[n] = Math.min(sale.items[n].qty, Math.max(0, count));
-  queueCafeSale({ ...sale, prepared });
-}
-
-export function setServed(id: string, served: boolean): void {
-  const sale = getCafeSales().find((s) => s.id === id);
-  if (!sale || sale.voidedAt) return;
-  queueCafeSale({ ...sale, servedAt: served ? new Date().toISOString() : undefined });
 }
 
 // 会計の取り消し（記録は残す）

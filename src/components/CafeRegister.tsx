@@ -15,7 +15,6 @@ import {
   getCafeMenuItems,
   getCafeSales,
   moveCafeMenuItem,
-  openOrderCount,
   summarizeSales,
   unsentCafeSalesCount,
   voidCafeSale,
@@ -36,7 +35,7 @@ import {
 import ChoiceModal from "./ChoiceModal";
 import MenuName from "./MenuName";
 import SingleCounts from "./SingleCounts";
-import OrderBoard, { TicketLines } from "./OrderBoard";
+import OrderHistory from "./OrderHistory";
 import { WEEKDAYS, todayStr } from "../lib/date";
 import { yen } from "./CafeFinance";
 
@@ -80,14 +79,6 @@ const timeLabel = (iso: string) =>
   new Date(iso).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
 const partsLabel = (parts: NonNullable<CafeSale["items"][number]["parts"]>) =>
   parts.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join("＋");
-const itemsLabel = (s: CafeSale) =>
-  s.items
-    .map((i) => {
-      const name = i.qty > 1 ? `${i.name} ×${i.qty}` : i.name;
-      return i.parts ? `${name}〔${partsLabel(i.parts)}〕` : name;
-    })
-    .join("、");
-
 // LOCOMO CAFEのレジ（カフェ管理人だけが使う）。会計の記録は日報の「売れた商品」と売上に自動で反映される。
 export default function CafeRegister({
   me,
@@ -120,7 +111,7 @@ export default function CafeRegister({
   const lock = useRef(false); // 連打で二重に会計しないように
   const [choosing, setChoosing] = useState<CafeMenuItem | null>(null); // 種類や HOT / ICE を選んでいる商品
   // ボタンの並び替え中は、商品を押しても注文に入らない
-  const [view, setView] = useState<"pay" | "board">("pay"); // 会計 / 注文ボード
+  const [view, setView] = useState<"pay" | "history">("pay"); // 会計 / 注文履歴
   const [sorting, setSorting] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null); // 動かす商品
   const [sortMessage, setSortMessage] = useState("");
@@ -176,11 +167,9 @@ export default function CafeRegister({
   function pay() {
     if (lock.current) return;
     if (lines.length === 0) return setError("先に商品を追加してください");
-    if (payment === "cash") {
-      if (received.trim() === "")
-        return setError("お預かり金額を入力してください（ぴったりなら「ちょうど」）");
-      if (receivedNum < total) return setError("お預かり金額が足りません");
-    }
+    // 現金のお預かりは、入力しなくてもよい（空欄なら「ちょうど」として会計する）。入力したときだけ足りるか確認する
+    if (payment === "cash" && received.trim() !== "" && receivedNum < total)
+      return setError("お預かり金額が足りません");
     const date = todayStr();
     if (
       activeCafeSalesOn(date).length === 0 &&
@@ -202,12 +191,13 @@ export default function CafeRegister({
         ...(parts && { parts }),
       })),
       payment,
-      received: payment === "cash" ? receivedNum : undefined,
+      received: payment === "cash" ? (received.trim() === "" ? total : receivedNum) : undefined,
     });
     setCartState({});
     localStorage.removeItem(CART_KEY);
     setReceived("");
     setError("");
+    setPayment("cash"); // 次のお客様のために、支払い方法を現金に戻す
     setDone(sale);
     setViewDate(date);
     send();
@@ -284,8 +274,16 @@ export default function CafeRegister({
   const soldItems = mergeForDisplay(daySummary).sort((a, b) => b.qty - a.qty);
   const unsent = unsentCafeSalesCount();
 
+  // 会計の取り消し（記録は残し、「取消済み」にする）
+  function voidSale(s: CafeSale) {
+    if (!confirm(`${timeLabel(s.soldAt)}の会計（${yen(s.total)}）を取り消しますか？`)) return;
+    voidCafeSale(s.id);
+    setDone(null);
+    send();
+  }
+
   return (
-    <div className="requests-view">
+    <div className={`requests-view ${view === "pay" && !sorting ? "reg-has-bar" : ""}`}>
       <div className="reg-head">
         <h2>レジ</h2>
         <span>
@@ -314,13 +312,32 @@ export default function CafeRegister({
         <button type="button" className={view === "pay" ? "on" : ""} aria-pressed={view === "pay"} onClick={() => setView("pay")}>
           会計
         </button>
-        <button type="button" className={view === "board" ? "on" : ""} aria-pressed={view === "board"} onClick={() => setView("board")}>
-          注文ボード{openOrderCount() > 0 ? `（未完成 ${openOrderCount()}）` : ""}
+        <button type="button" className={view === "history" ? "on" : ""} aria-pressed={view === "history"} onClick={() => setView("history")}>
+          注文履歴
         </button>
       </div>
 
-      {view === "board" ? (
-        <OrderBoard date={today} onChange={refresh} />
+      {view === "history" ? (
+        <div className="settings-card">
+          <div className="reg-sales-head">
+            <h3 style={{ margin: 0 }}>注文履歴</h3>
+            <select value={viewDate} onChange={(e) => setViewDate(e.target.value)} aria-label="表示する日">
+              {dates.map((d) => (
+                <option key={d} value={d}>
+                  {dateLabel(d)}
+                  {d === today ? " 今日" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="muted small" style={{ margin: "8px 0 12px" }}>
+            会計 {dayActive.length}件・合計 <strong>{yen(dayTotal)}</strong>（取り消しを除く）
+          </p>
+          <OrderHistory sales={daySales} onVoid={voidSale} />
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            表示できるのは直近2か月の会計です。月ごとの売上と利益は「カフェ日報」で確認できます。
+          </p>
+        </div>
       ) : (
         <>
 
@@ -413,24 +430,15 @@ export default function CafeRegister({
           {done && (
             <div className="reg-done" role="status">
               <div>
-                ✓ 会計しました（{yen(done.total)}・{CAFE_PAYMENT_LABEL[done.payment]}）
+                ✓ 会計しました{done.orderNo ? `（No.${done.orderNo}）` : ""} {yen(done.total)}・
+                {CAFE_PAYMENT_LABEL[done.payment]}
               </div>
-              {done.payment === "cash" && (
-                <div className="reg-done-change">
-                  お釣り {yen((done.received ?? 0) - done.total)}
-                </div>
-              )}
-              {done.orderNo && (
-                <div className="ticket done-ticket">
-                  <div className="ticket-head">
-                    <span className="ticket-no">注文票 No.{done.orderNo}</span>
-                  </div>
-                  <TicketLines sale={done} />
-                  <button className="ghost full" onClick={() => setView("board")}>
-                    注文ボードを開く
-                  </button>
-                </div>
-              )}
+              {done.payment === "cash" &&
+                ((done.received ?? 0) > done.total ? (
+                  <div className="reg-done-change">お釣り {yen((done.received ?? 0) - done.total)}</div>
+                ) : (
+                  <div className="small">ちょうどお預かり（お釣りなし）</div>
+                ))}
             </div>
           )}
           {lines.length === 0 ? (
@@ -488,6 +496,7 @@ export default function CafeRegister({
                   type="number"
                   min={0}
                   inputMode="numeric"
+                  placeholder="空欄ならちょうど"
                   value={received}
                   onChange={(e) => {
                     setReceived(e.target.value);
@@ -524,11 +533,13 @@ export default function CafeRegister({
                 <strong
                   style={changeAmount < 0 && received !== "" ? { color: "var(--danger)" } : undefined}
                 >
-                  {received === "" || total === 0
+                  {total === 0
                     ? "—"
-                    : changeAmount < 0
-                      ? `不足 ${yen(-changeAmount)}`
-                      : yen(changeAmount)}
+                    : received === ""
+                      ? "ちょうど"
+                      : changeAmount < 0
+                        ? `不足 ${yen(-changeAmount)}`
+                        : yen(changeAmount)}
                 </strong>
               </div>
             </>
@@ -597,43 +608,24 @@ export default function CafeRegister({
 
         <SingleCounts items={daySummary} />
 
-        <strong className="small" style={{ display: "block", marginTop: 14 }}>
-          会計の履歴
-        </strong>
-        {daySales.length === 0 ? (
-          <p className="muted small">この日の会計はまだありません。</p>
-        ) : (
-          daySales.map((s) => (
-            <div key={s.id} className={`reg-history ${s.voidedAt ? "voided" : ""}`}>
-              <span className="muted">
-                {s.orderNo ? `No.${s.orderNo}　` : ""}
-                {timeLabel(s.soldAt)}
-              </span>
-              <span className="reg-history-items">{itemsLabel(s)}</span>
-              <span className="muted">{CAFE_PAYMENT_LABEL[s.payment]}</span>
-              <span className="reg-history-total">{yen(s.total)}</span>
-              {s.voidedAt ? (
-                <span className="tag muted">取消済み</span>
-              ) : (
-                <button
-                  className="ghost danger mini"
-                  onClick={() => {
-                    if (!confirm(`${timeLabel(s.soldAt)}の会計（${yen(s.total)}）を取り消しますか？`)) return;
-                    voidCafeSale(s.id);
-                    setDone(null);
-                    send();
-                  }}
-                >
-                  取り消し
-                </button>
-              )}
-            </div>
-          ))
-        )}
         <p className="muted small" style={{ marginBottom: 0 }}>
-          表示できるのは直近2か月の会計です。月ごとの売上と利益は「カフェ日報」で確認できます。
+          1件ごとの注文の内容と取り消しは、上の「注文履歴」で見られます。月ごとの売上と利益は「カフェ日報」で確認できます。
         </p>
       </div>
+
+      {/* 狭い画面（スマホ・タブレット）では、商品を選んだままで会計できるように、画面の下に会計バーを固定する */}
+      {!sorting && lines.length > 0 && (
+        <div className="reg-paybar">
+          <div className="reg-paybar-info">
+            <span className="muted small">合計・{CAFE_PAYMENT_LABEL[payment]}</span>
+            <strong>{yen(total)}</strong>
+          </div>
+          {error && <span className="error small reg-paybar-error">{error}</span>}
+          <button className="primary" onClick={pay}>
+            会計する
+          </button>
+        </div>
+      )}
         </>
       )}
     </div>
