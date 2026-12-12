@@ -546,9 +546,6 @@ export default function CafeRegister({
           )}
 
           {error && <p className="error">{error}</p>}
-          <button className="primary full reg-pay" onClick={pay}>
-            会計する
-          </button>
           {lines.length > 0 && (
             <button
               className="ghost full"

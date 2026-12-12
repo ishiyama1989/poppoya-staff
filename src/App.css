@@ -2077,23 +2077,21 @@ label.manage-check input { width: 16px; height: 16px; flex: none; margin: 0; }
 .order-parts { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .order-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-/* 会計：広い画面では注文欄を画面に追従させ、狭い画面では会計バーを画面の下に固定する */
+/* 会計：「会計する」バーを、画面の幅に関係なく、いつも画面の下に固定する */
 .reg-order { position: sticky; top: 8px; }
-.reg-paybar { display: none; }
-@media (max-width: 720px) {
-  .reg-order { position: static; }
-  .reg-has-bar { padding-bottom: 96px; }
-  .reg-paybar {
-    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
-    background: #fff; border-top: 2px solid var(--primary); box-shadow: 0 -4px 14px rgba(0,0,0,0.12);
-  }
-  .reg-paybar-info { display: flex; flex-direction: column; line-height: 1.2; }
-  .reg-paybar-info strong { font-size: 26px; font-weight: 800; }
-  .reg-paybar-error { order: 3; flex-basis: 100%; }
-  .reg-paybar .primary { margin-left: auto; height: 54px; min-width: 150px; font-size: 18px; }
+@media (max-width: 720px) { .reg-order { position: static; } }
+.reg-has-bar { padding-bottom: 110px; }
+.reg-paybar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  /* 広い画面でも、中身は他の画面と同じ幅（最大900px）の中に収める */
+  padding: 10px max(14px, calc((100vw - 900px) / 2)) calc(10px + env(safe-area-inset-bottom));
+  background: #fff; border-top: 2px solid var(--primary); box-shadow: 0 -4px 14px rgba(0,0,0,0.12);
 }
+.reg-paybar-info { display: flex; flex-direction: column; line-height: 1.2; }
+.reg-paybar-info strong { font-size: 26px; font-weight: 800; }
+.reg-paybar-error { order: 3; flex-basis: 100%; }
+.reg-paybar .primary { margin-left: auto; height: 54px; min-width: 170px; font-size: 18px; }
 
 /* 予約メール連携（管理画面） */
 .mail-sync-block {
